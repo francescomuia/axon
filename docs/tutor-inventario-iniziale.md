@@ -95,6 +95,24 @@ AND issuetype = Bug
 AND "component[select list (cascading)]" IN cascadeOption(22181, 22596)
 ```
 
+## Manifest selezionato per la prima Release Tutor
+
+| Campo | Valore |
+|---|---|
+| Versione Release | `1.0.0` |
+| Release di base | Nessuna (prima Release) |
+| Target | `TEST` |
+
+| Componente | Tag selezionato |
+|---|---|
+| `tutor-anagrafiche` | `1.1` |
+| `tutor-infrazioni` | `1.0` |
+| `tutor-portali` | `1.12` |
+| `admin-tutor` | `1.0.17` |
+| `admin-ps` | `0.0.3` |
+
+Questi tag sono la selezione dell'utente per il manifest; non sono stati verificati direttamente nei repository GitLab. In particolare, l'esistenza del tag `1.0` di `tutor-infrazioni` deve essere confermata prima di procedere.
+
 ## Note per la configurazione del pilota
 
 - I filtri sono specifici per componente, ma condividono progetto Jira `TUT` e tipo issue `Bug`; devono comunque essere validati contro Jira Cloud.

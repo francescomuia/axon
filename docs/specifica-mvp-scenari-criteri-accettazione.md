@@ -42,15 +42,34 @@ Regole di dominio considerate in questa bozza:
 
 Creare la prima Release per Tutor, registrando una fotografia completa dei componenti e delle versioni, senza una Release di base precedente.
 
+### Manifest iniziale selezionato
+
+| Campo | Valore |
+|---|---|
+| Macro-applicazione | Tutor |
+| Versione Release | `1.0.0` |
+| Release di base | Nessuna (prima Release) |
+| Target | `TEST` |
+| Stato iniziale | `PIANIFICATO` |
+
+| Componente | Tag selezionato |
+|---|---|
+| `tutor-anagrafiche` | `1.1` |
+| `tutor-infrazioni` | `1.0` |
+| `tutor-portali` | `1.12` |
+| `admin-tutor` | `1.0.17` |
+| `admin-ps` | `0.0.3` |
+
+I tag sono stati scelti per il manifest, ma la loro presenza effettiva nei repository GitLab non è stata verificata.
+
 ### Flusso
 
-1. Un Developer o Team Leader crea la Release per Tutor.
-2. Il creatore inserisce una versione SemVer.
-3. Poiché non esiste una Release di base, la base resta assente.
-4. Il creatore seleziona un tag immutabile per ciascun componente del manifest completo.
-5. Il creatore definisce il target della Release; in questo esempio il target è `TEST`.
-6. La Release viene salvata in stato `PIANIFICATO`.
-7. La piattaforma non avvia pipeline o deployment.
+1. Un Developer o Team Leader crea la Release `1.0.0` per Tutor.
+2. La Release è la prima, quindi non ha una Release di base.
+3. Il creatore inserisce lo snapshot completo con i tag indicati nel manifest iniziale.
+4. Il target della Release è `TEST`.
+5. La Release viene salvata in stato `PIANIFICATO`.
+6. La piattaforma non avvia pipeline o deployment.
 
 ### Criteri di accettazione
 
