@@ -104,9 +104,9 @@ Il modello seguente è una proposta da validare. Non implica ancora una scelta d
 - **Ambiente:** destinazione configurata manualmente per una macro-applicazione (per esempio test, staging o produzione). Ambienti distinti della stessa macro-applicazione non vengono mappati alla medesima destinazione condivisa.
 - **Versione/artefatto:** build immutabile identificata dal tag protetto; il tag è sufficiente come identificativo funzionale della versione del componente.
 - **Release:** snapshot completo e versionato della composizione di una macro-applicazione, con una versione/tag per ogni componente, una Release di base opzionale (assente per la prima Release) e un target di promozione. Chi crea la Release sceglie il numero SemVer, la base per il confronto e l'ambito/target iniziale. Lo stesso numero identifica la stessa composizione in tutte le promozioni; il confronto con la base evidenzia i componenti con tag modificato.
-- **Stato della Release:** unico stato del ciclo di vita, con i valori `PIANIFICATO`, `IN CORSO`, `COMPLETATO`; non sono previsti stati separati per componente o promozione. Il completamento dipende dagli ambienti/obiettivi definiti per quella Release: può essere completata anche in `TEST` e non è imposto il raggiungimento della produzione. Se dopo il completamento si aggiungono nuovi target, la riapertura dello stato è un comportamento da definire.
+- **Stato della Release:** unico stato del ciclo di vita, con i valori `PIANIFICATO`, `IN CORSO`, `COMPLETATO`; non sono previsti stati separati per componente o promozione. Il completamento dipende dagli ambienti/obiettivi definiti per quella Release: può essere completata anche in `TEST` e non è imposto il raggiungimento della produzione. Se dopo il completamento si aggiunge un nuovo target, lo stato torna `IN CORSO`.
 - **Promozione:** registrazione manuale del Team Leader che una Release è stata portata in un ambiente. Si conserva ambiente, timestamp e utente; non si richiede un'evidenza né si definisce uno stato separato per la promozione.
-- **Connessione Jira utente:** associazione tra utente della piattaforma e token Jira personale, se supportato; il segreto è custodito cifrato e l'utente può aggiornarlo o revocarlo.
+- **Connessione Jira utente:** associazione tra utente della piattaforma e token personale Jira Cloud; il segreto è custodito cifrato e l'utente può aggiornarlo o revocarlo.
 - **Incident:** elemento Jira collegato, quando possibile, ad applicazione, componente e ambiente interessati.
 
 ### 6.2 Tipologie di dipendenza
@@ -154,15 +154,15 @@ Il tag identifica la versione immutabile del componente, mentre il numero di ver
 
 Dopo ogni promozione, il Team Leader la registra manualmente nella piattaforma. Il record contiene ambiente di destinazione, numero di versione della Release e data/ora/utente della registrazione. Non è richiesta un'evidenza allegata né un riferimento obbligatorio alla pipeline.
 
-Lo stato `PIANIFICATO`, `IN CORSO` o `COMPLETATO` appartiene esclusivamente alla Release. La cronologia delle promozioni conserva i passaggi nei diversi ambienti, ma non introduce stati di workflow per singola promozione o componente. Proposta: `PIANIFICATO` alla creazione; `IN CORSO` quando inizia il percorso di promozione; `COMPLETATO` quando il target o l'ambito scelto dal creatore è raggiunto e il Team Leader lo registra. Il target può fermarsi a `TEST`, oppure essere direttamente `PRODUZIONE`: l'ambiente non determina da solo lo stato. Resta da definire se aggiungere un nuovo target a una Release già completata la riapra `IN CORSO`.
+Lo stato `PIANIFICATO`, `IN CORSO` o `COMPLETATO` appartiene esclusivamente alla Release. La cronologia delle promozioni conserva i passaggi nei diversi ambienti, ma non introduce stati di workflow per singola promozione o componente. Regola proposta: `PIANIFICATO` alla creazione; `IN CORSO` quando inizia il percorso di promozione; `COMPLETATO` quando il target o l'ambito scelto dal creatore è raggiunto e il Team Leader lo registra. Il target può fermarsi a `TEST`, oppure essere direttamente `PRODUZIONE`: l'ambiente non determina da solo lo stato. Se dopo il completamento viene aggiunto un nuovo target, lo stato torna `IN CORSO`.
 
 In futuro si potrà automatizzare la registrazione delle promozioni se viene individuata una fonte affidabile di eventi runtime. Il solo `.gitlab-ci.yml` non fornisce a priori l'ambiente target; l'integrazione automatica non è un prerequisito per l'MVP.
 
 ### 7.5 Gestione operativa e incident
 
 - Jira resta il sistema di registrazione e gestione dell'incident; la piattaforma interroga Jira tramite API.
-- Chi registra un componente fornisce il filtro Jira (ad esempio JQL) che identifica gli incident da associare a quel componente; la piattaforma interroga Jira via API e legge i campi `component` e versione del componente.
-- Ogni utente dovrebbe poter collegare e gestire il proprio token Jira, se supportato; le query rispettano i permessi associati al token.
+- Chi registra un componente fornisce il filtro JQL che identifica gli incident da associare a quel componente; la piattaforma lo valida tramite Jira Cloud API e legge i campi `component` e versione del componente.
+- Ogni utente collega e gestisce il proprio token Jira Cloud; le query rispettano i permessi associati al token.
 - La vista operativa può mostrare incident per applicazione, componente e ambiente e collegare l'elemento originale Jira.
 - La correlazione automatica con versioni distribuite o dipendenze è un obiettivo da valutare; non va presunta senza dati sufficienti.
 
@@ -180,8 +180,8 @@ In futuro si potrà automatizzare la registrazione delle promozioni se viene ind
 | RF-08 | Collegare gli incident Jira al catalogo usando i campi componente e versione e il filtro Jira associato al componente | MVP, tramite API Jira |
 | RF-09 | Mostrare fonte, data di aggiornamento e qualità/completezza dei dati | MVP |
 | RF-10 | Avviare o modificare pipeline/deployment | Fuori ambito iniziale |
-| RF-11 | Consentire a chi registra un componente di fornire/modificare il filtro Jira usato per trovare i relativi incident | MVP |
-| RF-12 | Consentire a ogni utente di aggiungere, gestire, ruotare e revocare i propri token Jira, se compatibile con la tipologia di Jira adottata | Da valutare tecnicamente; obiettivo richiesto |
+| RF-11 | Consentire a chi registra un componente di fornire/modificare il filtro JQL per trovare i relativi incident e validarlo tramite Jira API | MVP |
+| RF-12 | Consentire a ogni utente di aggiungere, gestire, ruotare e revocare il proprio token personale Jira Cloud | Requisito; definire il contesto di esecuzione delle query condivise/background |
 
 ## 9. Integrazioni e fonti di dato
 
@@ -192,8 +192,8 @@ In futuro si potrà automatizzare la registrazione delle promozioni se viene ind
 | Ambiente target e promozioni | Nuova piattaforma, inserimento manuale alla creazione e per le promozioni successive | Percorso usuale `SVILUPPO` → `TEST` → `PRODUZIONE`, non vincolante: il creatore definisce il target della Release e può aggiungere ambienti in seguito |
 | Versione della Release e tag componenti | Versione SemVer scelta dal creatore e tag GitLab immutabili | Il creatore sceglie l'incremento MAJOR/MINOR/PATCH; il tag è sufficiente per identificare la versione del componente |
 | Promozioni effettuate | Registrazione manuale del Team Leader nella piattaforma | Nessuna evidenza allegata; si registrano Release, ambiente e timestamp, senza stato separato per la promozione |
-| Incident e filtri per componente | Jira tramite API; filtro (ad esempio JQL) fornito da chi registra il componente | Recuperare i campi `component` e versione; verificare il filtro e applicare i permessi Jira dell'utente |
-| Token API Jira | Token personale gestito dal singolo utente, se supportato dal deployment Jira | Archiviazione cifrata, rotazione e revoca; definire quale utente-token viene usato per query condivise/background |
+| Incident e filtri per componente | Jira Cloud API; filtro JQL fornito da chi registra il componente | Validare il JQL tramite API e leggere i campi `component` e versione, rispettando i permessi dell'utente |
+| Token API Jira | Token personale Jira Cloud gestito dal singolo utente | Archiviazione cifrata, rotazione e revoca; definire quale token utente viene usato per query condivise/background |
 | Dipendenze | Catalogo curato nella piattaforma dai team | Validazione iniziale dei Senior Developer; aggiornamenti decisi dal team |
 | Owner e team | Da definire nel catalogo e/o integrare da fonti aziendali | Developer e Team Leader operano nel tool; soltanto il Team Leader può registrare/promuovere una Release |
 
@@ -211,7 +211,7 @@ Il principio è mantenere una fonte autorevole per ciascun dato: GitLab per repo
 ## 11. Requisiti non funzionali da approfondire
 
 - **Autenticazione e autorizzazione:** Developer e Team Leader possono operare nel tool; la promozione e la registrazione delle promozioni sono riservate al Team Leader. La validazione iniziale delle dipendenze è svolta dai Senior Developer come responsabilità di processo.
-- **Sicurezza delle integrazioni:** valutare token Jira personali gestiti da ogni utente; cifrarli a riposo, mostrarli mascherati dopo il salvataggio e consentire rotazione/revoca. Applicare privilegi minimi e non scrivere segreti in catalogo o log; le chiamate devono rispettare i permessi Jira dell'utente associato al token.
+- **Sicurezza delle integrazioni:** ogni utente gestisce il proprio token personale Jira Cloud; cifrarlo a riposo, mostrarlo mascherato dopo il salvataggio e consentire rotazione/revoca. Applicare privilegi minimi e non scrivere segreti in catalogo o log; le chiamate rispettano i permessi Jira dell'utente associato al token.
 - **Auditabilità:** tracciare modifiche manuali a dipendenze, ownership, release e configurazione delle integrazioni.
 - **Affidabilità dei dati:** esporre errori di sincronizzazione e timestamp dell'ultimo aggiornamento.
 - **Scalabilità:** il numero iniziale stimato di circa 40 repository per applicazione deve essere verificato; il modello deve comunque supportare più applicazioni senza assunzioni sul numero fisso di componenti.
@@ -252,20 +252,17 @@ La dipendenza critica per l'MVP è definire un flusso di promozione manuale semp
 - Applicazione pilota: **Tutor**. Componenti iniziali: `tutor-anagrafiche`, `tutor-infrazioni`, `tutor-portali`, `admin-tutor`, `admin-ps`.
 - Utenti iniziali: Developer e Team Leader. Entrambi operano nel tool; solo il Team Leader può promuovere e registrare una promozione. Non è richiesta evidenza allegata.
 - Gli ambienti sono configurati manualmente per macro-applicazione. Il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il creatore definisce il target della singola Release e può aggiungere ulteriori ambienti man mano.
-- La Release usa SemVer (`MAJOR.MINOR.PATCH`); chi la crea sceglie il numero/incremento e la Release di base.
-- Ogni Release contiene uno snapshot completo dei tag dei componenti; il confronto con la Release di base evidenzia i componenti modificati.
-- Lo stato esiste solo a livello di Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`. Il completamento dipende dal target definito per quella Release e non richiede necessariamente la produzione.
+- La Release usa SemVer (`MAJOR.MINOR.PATCH`); chi la crea sceglie numero/incremento e Release di base.
+- Ogni Release contiene uno snapshot completo dei tag dei componenti; il confronto è fatto con la Release di base scelta, non automaticamente con la più recente.
+- Lo stato esiste solo a livello di Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`. Il completamento dipende dal target e può avvenire anche in `TEST`; se in seguito viene aggiunto un altro ambiente target, la Release torna `IN CORSO`.
 - I tag dei componenti sono protetti e immutabili; ogni correzione genera un nuovo tag. Il tag è sufficiente come identificativo della versione del componente.
-- Chi registra un componente fornisce anche il filtro Jira per identificare gli incident correlati. Jira viene interrogato tramite API e contiene già i campi componente e versione.
-- Si desidera che ogni utente possa aggiungere e gestire il proprio token Jira, se fattibile; i token devono essere protetti e usati nel rispetto dei permessi dell'utente.
+- Jira è in versione Cloud. Chi registra un componente fornisce il filtro JQL per gli incident e la piattaforma lo valida tramite API Jira.
+- Ogni utente può aggiungere e gestire il proprio token Jira Cloud; le query rispettano i permessi dell'utente associato al token.
 - Le dipendenze sono decise dal team e oggi non sono documentate; la validazione iniziale è svolta dai Senior Developer.
 
 ### 14.2 Punti da approfondire
 
-1. **Confronto tra Release:** proposta: al momento della creazione, chi crea la Release seleziona la Release di base da cui deriva; il confronto evidenzia i tag cambiati rispetto a quella base. In questo modo una Release di hotfix non viene confrontata per errore con una Release parallela più recente ma non correlata. La scelta esplicita della base è adatta al vostro flusso?
-2. **Stato e target:** se una Release è `COMPLETATO` per il target `TEST` e in seguito viene aggiunta la promozione a `PRODUZIONE`, deve tornare `IN CORSO` oppure si gestisce in altro modo?
-3. **Token Jira per utente:** quale versione/tipo di Jira è in uso (Cloud o Data Center)? La piattaforma deve capire se supporta token personali gestibili dagli utenti e come usare il token nelle query condivise o in background. Le credenziali non vanno inviate in chat.
-4. **Filtro per componente:** confermare il formato del filtro inserito da chi registra il componente (per esempio JQL) e se va validato subito tramite API.
+1. **Contesto dei token Jira personali:** quando il tool esegue una query JQL per una vista condivisa o un aggiornamento in background, quale token deve usare? Opzioni da valutare: il token dell'utente che sta consultando la vista (query interattiva) oppure quello dell'utente che ha configurato il filtro/componente (sincronizzazione). La scelta determina quali incident sono visibili e cosa succede se l'utente revoca il token.
 
 ## 15. Glossario
 
