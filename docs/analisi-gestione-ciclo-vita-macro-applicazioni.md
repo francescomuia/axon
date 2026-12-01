@@ -106,7 +106,8 @@ Il modello seguente è una proposta da validare. Non implica ancora una scelta d
 - **Release:** snapshot completo e versionato della composizione di una macro-applicazione, con una versione/tag per ogni componente, una Release di base opzionale (assente per la prima Release) e un target di promozione. Chi crea la Release sceglie il numero SemVer, la base per il confronto e l'ambito/target iniziale. Lo stesso numero identifica la stessa composizione in tutte le promozioni; il confronto con la base evidenzia i componenti con tag modificato.
 - **Stato della Release:** unico stato del ciclo di vita, con i valori `PIANIFICATO`, `IN CORSO`, `COMPLETATO`; non sono previsti stati separati per componente o promozione. Il completamento dipende dagli ambienti/obiettivi definiti per quella Release: può essere completata anche in `TEST` e non è imposto il raggiungimento della produzione. Se dopo il completamento si aggiunge un nuovo target, lo stato torna `IN CORSO`.
 - **Promozione:** registrazione manuale del Team Leader che una Release è stata portata in un ambiente. Si conserva ambiente, timestamp e utente; non si richiede un'evidenza né si definisce uno stato separato per la promozione.
-- **Connessione Jira utente:** associazione tra utente della piattaforma e token personale Jira Cloud; il segreto è custodito cifrato e l'utente può aggiornarlo o revocarlo.
+- **Connessione Jira utente:** token personale Jira Cloud usato per le query foreground, mentre l'utente sta usando la piattaforma; il segreto è custodito cifrato e l'utente può aggiornarlo o revocarlo.
+- **Connessione Jira amministrativa:** token separato, usato esclusivamente per le query background, con visibilità su tutti i componenti della macro-applicazione. È un segreto di servizio da custodire, ruotare e sottoporre ad audit in modo dedicato.
 - **Incident:** elemento Jira collegato, quando possibile, ad applicazione, componente e ambiente interessati.
 
 ### 6.2 Tipologie di dipendenza
@@ -162,7 +163,8 @@ In futuro si potrà automatizzare la registrazione delle promozioni se viene ind
 
 - Jira resta il sistema di registrazione e gestione dell'incident; la piattaforma interroga Jira tramite API.
 - Chi registra un componente fornisce il filtro JQL che identifica gli incident da associare a quel componente; la piattaforma lo valida tramite Jira Cloud API e legge i campi `component` e versione del componente.
-- Ogni utente collega e gestisce il proprio token Jira Cloud; le query rispettano i permessi associati al token.
+- Le query foreground, eseguite mentre l'utente usa l'applicazione, usano il token Jira personale di quell'utente e rispettano i suoi permessi.
+- Le query background usano un token amministrativo separato, con accesso a tutti i componenti della macro-applicazione; il token è custodito come segreto di servizio e non viene esposto agli utenti.
 - La vista operativa può mostrare incident per applicazione, componente e ambiente e collegare l'elemento originale Jira.
 - La correlazione automatica con versioni distribuite o dipendenze è un obiettivo da valutare; non va presunta senza dati sufficienti.
 
@@ -181,7 +183,8 @@ In futuro si potrà automatizzare la registrazione delle promozioni se viene ind
 | RF-09 | Mostrare fonte, data di aggiornamento e qualità/completezza dei dati | MVP |
 | RF-10 | Avviare o modificare pipeline/deployment | Fuori ambito iniziale |
 | RF-11 | Consentire a chi registra un componente di fornire/modificare il filtro JQL per trovare i relativi incident e validarlo tramite Jira API | MVP |
-| RF-12 | Consentire a ogni utente di aggiungere, gestire, ruotare e revocare il proprio token personale Jira Cloud | Requisito; definire il contesto di esecuzione delle query condivise/background |
+| RF-12 | Consentire a ogni utente di aggiungere, gestire, ruotare e revocare il proprio token Jira Cloud per le query foreground | Requisito |
+| RF-13 | Usare per le query background un token amministrativo separato, con accesso a tutti i componenti della macro-applicazione | Requisito; definire provisioning, conservazione e rotazione sicura |
 
 ## 9. Integrazioni e fonti di dato
 
@@ -193,7 +196,8 @@ In futuro si potrà automatizzare la registrazione delle promozioni se viene ind
 | Versione della Release e tag componenti | Versione SemVer scelta dal creatore e tag GitLab immutabili | Il creatore sceglie l'incremento MAJOR/MINOR/PATCH; il tag è sufficiente per identificare la versione del componente |
 | Promozioni effettuate | Registrazione manuale del Team Leader nella piattaforma | Nessuna evidenza allegata; si registrano Release, ambiente e timestamp, senza stato separato per la promozione |
 | Incident e filtri per componente | Jira Cloud API; filtro JQL fornito da chi registra il componente | Validare il JQL tramite API e leggere i campi `component` e versione, rispettando i permessi dell'utente |
-| Token API Jira | Token personale Jira Cloud gestito dal singolo utente | Archiviazione cifrata, rotazione e revoca; definire quale token utente viene usato per query condivise/background |
+| Token Jira foreground | Token personale Jira Cloud dell'utente attivo | Ogni utente può configurare, ruotare e revocare il proprio token; la query rispetta i suoi permessi |
+| Token Jira background | Token amministrativo dedicato alla macro-applicazione | Accesso a tutti i componenti del macro-progetto; custodire e ruotare come segreto di servizio, con audit e privilegi limitati alle API necessarie |
 | Dipendenze | Catalogo curato nella piattaforma dai team | Validazione iniziale dei Senior Developer; aggiornamenti decisi dal team |
 | Owner e team | Da definire nel catalogo e/o integrare da fonti aziendali | Developer e Team Leader operano nel tool; soltanto il Team Leader può registrare/promuovere una Release |
 
@@ -211,7 +215,7 @@ Il principio è mantenere una fonte autorevole per ciascun dato: GitLab per repo
 ## 11. Requisiti non funzionali da approfondire
 
 - **Autenticazione e autorizzazione:** Developer e Team Leader possono operare nel tool; la promozione e la registrazione delle promozioni sono riservate al Team Leader. La validazione iniziale delle dipendenze è svolta dai Senior Developer come responsabilità di processo.
-- **Sicurezza delle integrazioni:** ogni utente gestisce il proprio token personale Jira Cloud; cifrarlo a riposo, mostrarlo mascherato dopo il salvataggio e consentire rotazione/revoca. Applicare privilegi minimi e non scrivere segreti in catalogo o log; le chiamate rispettano i permessi Jira dell'utente associato al token.
+- **Sicurezza delle integrazioni:** token personali Jira Cloud per le query foreground e token amministrativo separato per le query background. Cifrare i segreti a riposo, mascherarli dopo il salvataggio, consentire rotazione/revoca, non registrarli in log e limitare il token amministrativo alle sole API/operazioni necessarie pur mantenendo visibilità su tutti i componenti della macro-applicazione. Il token amministrativo deve essere accessibile solo al servizio background e agli amministratori autorizzati.
 - **Auditabilità:** tracciare modifiche manuali a dipendenze, ownership, release e configurazione delle integrazioni.
 - **Affidabilità dei dati:** esporre errori di sincronizzazione e timestamp dell'ultimo aggiornamento.
 - **Scalabilità:** il numero iniziale stimato di circa 40 repository per applicazione deve essere verificato; il modello deve comunque supportare più applicazioni senza assunzioni sul numero fisso di componenti.
@@ -242,6 +246,7 @@ La dipendenza critica per l'MVP è definire un flusso di promozione manuale semp
 | Owner non definiti o obsoleti | Incident e modifiche senza referente chiaro | Owner obbligatorio o stato “non assegnato”; revisione periodica |
 | Tag errato selezionato nella composizione di una Release | Viene pianificata o promossa una versione diversa da quella voluta | Selezionare i tag disponibili da GitLab e rendere visibile il manifest completo prima di confermare la Release |
 | Duplicazione delle informazioni tra Jira, GitLab e nuovo tool | Incoerenze e costo di manutenzione | Definire una fonte autorevole per ogni dato e conservare riferimenti invece di copiare workflow |
+| Esposizione o uso improprio del token Jira amministrativo | Accesso non autorizzato agli incident di tutti i componenti della macro-applicazione | Custodire il token come segreto di servizio, limitarne l'uso al background, applicare audit e rotazione e non esporlo via UI/log |
 | Promozioni parziali o rollback | Vista semplificata della composizione presente negli ambienti | Conservare la composizione dei tag della Release e lo storico delle promozioni; modellare un rollback come nuova Release versionata |
 
 ## 14. Decisioni raccolte e punti da approfondire
@@ -256,13 +261,13 @@ La dipendenza critica per l'MVP è definire un flusso di promozione manuale semp
 - Ogni Release contiene uno snapshot completo dei tag dei componenti; il confronto è fatto con la Release di base scelta, non automaticamente con la più recente.
 - Lo stato esiste solo a livello di Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`. Il completamento dipende dal target e può avvenire anche in `TEST`; se in seguito viene aggiunto un altro ambiente target, la Release torna `IN CORSO`.
 - I tag dei componenti sono protetti e immutabili; ogni correzione genera un nuovo tag. Il tag è sufficiente come identificativo della versione del componente.
-- Jira è in versione Cloud. Chi registra un componente fornisce il filtro JQL per gli incident e la piattaforma lo valida tramite API Jira.
-- Ogni utente può aggiungere e gestire il proprio token Jira Cloud; le query rispettano i permessi dell'utente associato al token.
+- Jira è in versione Cloud. Chi registra un componente fornisce il filtro JQL per gli incident e la piattaforma lo valida tramite API Jira; gli incident includono i campi componente e versione.
+- Le query foreground usano il token personale Jira Cloud dell'utente attivo; le query background usano un token amministrativo separato con accesso a tutti i componenti della macro-applicazione.
 - Le dipendenze sono decise dal team e oggi non sono documentate; la validazione iniziale è svolta dai Senior Developer.
 
 ### 14.2 Punti da approfondire
 
-1. **Contesto dei token Jira personali:** quando il tool esegue una query JQL per una vista condivisa o un aggiornamento in background, quale token deve usare? Opzioni da valutare: il token dell'utente che sta consultando la vista (query interattiva) oppure quello dell'utente che ha configurato il filtro/componente (sincronizzazione). La scelta determina quali incident sono visibili e cosa succede se l'utente revoca il token.
+1. **Token amministrativo background:** definire chi lo provisiona e ruota, dove viene custodito (vault/secret manager) e quale account tecnico Jira Cloud lo emette. Il token deve consentire la lettura di tutti i componenti della macro-applicazione, senza concedere privilegi Jira non necessari.
 
 ## 15. Glossario
 
