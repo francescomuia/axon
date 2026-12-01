@@ -60,7 +60,7 @@ Creare la prima Release per Tutor, registrando una fotografia completa dei compo
 | `admin-tutor` | `1.0.17` |
 | `admin-ps` | `0.0.3` |
 
-I tag sono stati scelti per il manifest, ma la loro presenza effettiva nei repository GitLab non è stata verificata.
+I tag del manifest sono stati verificati dall'utente; questa sessione non li ha interrogati direttamente nei repository GitLab.
 
 ### Flusso
 
@@ -183,27 +183,30 @@ Collegare gli incident Jira ai componenti usando filtri JQL definiti nel catalog
 | US-06 | Come utente, voglio gestire il mio token foreground; come creatore della macro-applicazione, voglio registrare il token tecnico background fornito dagli amministratori Jira e la sua scadenza, così da interrogare Jira in entrambi i contesti. | MVP |
 | US-07 | Come utente della macro-applicazione, voglio ricevere un promemoria in-app e via email sette giorni prima della scadenza del token background. | MVP |
 
-## 8. Dati del pilota e aspetti ancora da raccogliere
+## 8. Dati del pilota e verifiche
 
-Sono stati forniti repository, tag e filtri JQL dei cinque componenti Tutor. Il dettaglio è nel [registro inventario Tutor](tutor-inventario-iniziale.md). I dati sono riportati come ricevuti e **non sono ancora stati verificati interrogando GitLab o Jira**.
+Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tutor. L'utente ha verificato i tag e i JQL; il dettaglio è nel [registro inventario Tutor](tutor-inventario-iniziale.md). Questa sessione non ha interrogato direttamente GitLab o Jira.
 
-Restano da raccogliere/verificare:
+### 8.1 Dati confermati
 
-- Per `tutor-infrazioni` è stato scelto il tag `1.0` per il manifest iniziale; va verificato che sia presente in GitLab. Se non è presente, va pubblicato tramite il processo GitLab esistente prima di creare la Release.
-- Verificare che repository e tag elencati siano ancora corretti e presenti in GitLab; il tag è usato come stringa identificativa, non ordinato numericamente.
-- Confermare con Jira Cloud che i cinque filtri JQL siano validi e restituiscano gli incident attesi.
+- I tag disponibili riportati nell'inventario sono stati verificati dall'utente, incluso `1.0` per `tutor-infrazioni`.
+- I cinque filtri JQL sono stati verificati dall'utente. L'applicazione dovrà comunque validarli via Jira Cloud API quando vengono inseriti o modificati.
+- Il manifest iniziale selezionato è Release `1.0.0`, senza base, target `TEST`, con i tag indicati nel §3.
+
+### 8.2 Dati/integrazioni ancora da configurare
+
+- I percorsi dei repository sono stati forniti; l'integrazione GitLab dovrà leggere repository e tag correnti tramite le API/credenziali previste.
 - Configurare l'elenco effettivo degli ambienti Tutor; il percorso usuale indicato è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può variare per Release.
 - Gli amministratori Jira devono fornire il token tecnico e la relativa scadenza, da inserire nella piattaforma tramite un canale sicuro. Il token non deve essere salvato nel repository.
 - Definire l'integrazione email per i reminder e come associare tutti gli utenti Tutor alla notifica in-app/email.
 
 ## 9. Assunzioni da confermare nel walkthrough
 
-1. Per `tutor-infrazioni` il tag scelto per la prima Release è `1.0`; va verificato che esista su GitLab e, in caso contrario, va creato tramite il processo GitLab prima di compilare lo snapshot.
-2. La Release di bug fix eredita dalla base i tag non modificati; la promozione registra la Release completa e il diff identifica il componente o i componenti da rilasciare.
-3. La promozione in `TEST` può completare una Release se `TEST` è il suo target corrente.
-4. Se una Release completata viene estesa a `PRODUZIONE`, torna `IN CORSO`.
-5. Il Team Leader è l'unico ruolo che può registrare una promozione; il sistema registra automaticamente autore e timestamp.
-6. Il token tecnico background è gestito per macro-applicazione e il reminder è inviato a tutti gli utenti associati.
-7. Il JQL viene validato usando il token tecnico della macro-applicazione; in questo modo la validazione usa lo stesso contesto delle query background.
-8. In questa bozza il Team Leader aggiorna lo stato della Release quando registra una promozione; va confermato se anche altri ruoli possono cambiare lo stato senza promuovere.
-9. La versione SemVer è univoca all'interno della macro-applicazione.
+1. La Release di bug fix eredita dalla base i tag non modificati; la promozione registra la Release completa e il diff identifica il componente o i componenti da rilasciare.
+2. La promozione in `TEST` può completare una Release se `TEST` è il suo target corrente.
+3. Se una Release completata viene estesa a `PRODUZIONE`, torna `IN CORSO`.
+4. Il Team Leader è l'unico ruolo che può registrare una promozione; il sistema registra automaticamente autore e timestamp.
+5. Il token tecnico background è gestito per macro-applicazione e il reminder è inviato a tutti gli utenti associati.
+6. Il JQL viene validato usando il token tecnico della macro-applicazione; in questo modo la validazione usa lo stesso contesto delle query background.
+7. In questa bozza il Team Leader aggiorna lo stato della Release quando registra una promozione; va confermato se anche altri ruoli possono cambiare lo stato senza promuovere.
+8. La versione SemVer è univoca all'interno della macro-applicazione.

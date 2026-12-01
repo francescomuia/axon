@@ -2,7 +2,7 @@
 
 **Fonte:** dati forniti dall'utente
 
-**Stato di verifica:** non interrogati direttamente da GitLab o Jira; repository, tag e filtri sono riportati come ricevuti.
+**Stato di verifica:** l'utente ha verificato i tag e i filtri JQL. Questa sessione non ha interrogato direttamente GitLab o Jira; i percorsi dei repository sono riportati come forniti.
 
 > I tag sono riportati come identificatori letterali, senza riordinarli né interpretarli come SemVer. Per i componenti con tag `1.0`, `1.11`, `1.2` ecc. l'ordine numerico/cronologico non va dedotto dall'ordinamento testuale.
 
@@ -23,7 +23,7 @@ AND "component[select list (cascading)]" IN cascadeOption(22677, 22678)
 ### `tutor-infrazioni`
 
 - **Repository:** `git@tch-gitlab01.gruppo.autostrade.it:sistemi-tech/tutor/tutor-be/tutor-infrazioni.git`
-- **Tag selezionato per il manifest iniziale:** `1.0` (indicato dall'utente). La presenza effettiva del tag nel repository GitLab non è ancora stata verificata; se non è presente, va creato con il flusso GitLab esistente.
+- **Tag selezionato per il manifest iniziale:** `1.0` (presenza verificata dall'utente).
 - **Filtro Jira (JQL):**
 
 ```jql
@@ -32,7 +32,7 @@ AND issuetype = Bug
 AND "component[select list (cascading)]" IN cascadeOption(22187, 22188)
 ```
 
-> **Verifica necessaria prima della prima Release:** `1.0` è il tag scelto per `tutor-infrazioni`. Lo snapshot completo può essere creato quando il tag risulta presente in GitLab; se non è ancora stato pubblicato, va creato con il processo GitLab esistente.
+> **Esito:** il tag `1.0` richiesto per lo snapshot iniziale è stato verificato dall'utente; non è più un blocco informativo per la prima Release.
 
 ### `tutor-portali`
 
@@ -111,11 +111,11 @@ AND "component[select list (cascading)]" IN cascadeOption(22181, 22596)
 | `admin-tutor` | `1.0.17` |
 | `admin-ps` | `0.0.3` |
 
-Questi tag sono la selezione dell'utente per il manifest; non sono stati verificati direttamente nei repository GitLab. In particolare, l'esistenza del tag `1.0` di `tutor-infrazioni` deve essere confermata prima di procedere.
+Questi tag sono la selezione dell'utente per il manifest e sono stati verificati dall'utente; non sono stati interrogati direttamente da questa sessione. L'integrazione futura dovrà comunque mostrare i tag effettivamente disponibili in GitLab al momento della creazione.
 
 ## Note per la configurazione del pilota
 
-- I filtri sono specifici per componente, ma condividono progetto Jira `TUT` e tipo issue `Bug`; devono comunque essere validati contro Jira Cloud.
-- Gli ID `cascadeOption(...)` sono riportati come coppie associate al rispettivo componente; mantenere ogni coppia integra e validarla con Jira, senza scambiare valori tra filtri.
-- I tag sono una fotografia fornita dall'utente, non una lettura live del repository. Prima di usarli per una Release occorre verificare che siano ancora presenti e scegliere i tag effettivi.
+- L'utente ha verificato i cinque filtri JQL; sono specifici per componente e condividono progetto Jira `TUT` e tipo issue `Bug`. L'applicazione dovrà comunque validarli tramite API quando vengono inseriti/modificati.
+- Gli ID `cascadeOption(...)` sono riportati come coppie associate al rispettivo componente; mantenere ogni coppia integra e validarla via API, senza scambiare valori tra filtri.
+- L'utente ha verificato i tag elencati. Questo documento conserva una fotografia statica; la futura integrazione GitLab dovrà leggere i tag disponibili al momento della creazione della Release.
 - Non è stato fornito il token tecnico Jira né la sua data di scadenza; non inserire mai il token nel repository. Il token va configurato nella piattaforma tramite un canale sicuro.
