@@ -27,9 +27,9 @@ Le informazioni iniziali condivise sono:
 - Jira è adottato per la gestione degli incident;
 - GitLab è adottato per repository e pipeline di build e deployment;
 - spesso le release richiedono coordinamento tra componenti, mentre alcuni interventi — per esempio bug fix — possono essere rilasciati indipendentemente;
-- ogni macro-applicazione gestisce i propri ambienti, configurati manualmente, con il percorso di promozione `SVILUPPO` → `TEST` → `PRODUZIONE`; gli ambienti vengono aggiunti alla Release man mano che questa avanza e non si mappano ambienti diversi alla stessa destinazione;
+- ogni macro-applicazione gestisce i propri ambienti, configurati manualmente; il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target della singola Release può fermarsi prima o partire da un ambiente specifico. Gli ambienti vengono aggiunti alla Release man mano che avanza e non si mappano ambienti diversi alla stessa destinazione;
 - una Release può essere promossa tra gli ambienti nel tempo, mantenendo la stessa versione;
-- la versione della Release seguirà la convenzione SemVer; il significato operativo degli incrementi MAJOR, MINOR e PATCH è da definire;
+- la versione della Release seguirà SemVer (`MAJOR.MINOR.PATCH`); chi crea la Release sceglie il numero e l'incremento appropriato;
 - oggi è difficile sapere quale versione di ciascun componente è distribuita in quale ambiente;
 - i deployment vengono eseguiti tramite pipeline e partono da un tag;
 - l'ambiente target della prima promozione sarà selezionato manualmente durante la creazione della Release nella nuova piattaforma; le promozioni successive saranno registrate sulla stessa Release; la piattaforma conserverà questa informazione;
@@ -97,15 +97,16 @@ Il modello seguente è una proposta da validare. Non implica ancora una scelta d
 ### 6.1 Entità principali
 
 - **Applicazione:** sistema/prodotto gestito. Contiene o raggruppa i componenti che concorrono a uno scopo funzionale.
-- **Componente:** unità gestibile, ad esempio frontend, servizio backend, job o integrazione. Appartiene a una o più applicazioni solo se tale relazione è confermata dal dominio.
+- **Componente:** unità gestibile, ad esempio frontend, servizio backend, job o integrazione. Appartiene a una o più applicazioni solo se tale relazione è confermata dal dominio. Chi registra il componente fornisce anche il filtro Jira (ad esempio JQL) da usare per collegare gli incident pertinenti.
 - **Repository:** repository GitLab associato a uno o più componenti, secondo la struttura reale.
 - **Team/owner:** gruppo responsabile di un'applicazione o componente. Per la mappa iniziale delle dipendenze, la validazione spetta ai Senior Developer; le modifiche successive sono decise dal team. Potrebbe essere necessario distinguere owner tecnico, team di supporto e referente di prodotto.
 - **Dipendenza:** relazione direzionale tra componenti, con tipologia e stato di verifica.
 - **Ambiente:** destinazione configurata manualmente per una macro-applicazione (per esempio test, staging o produzione). Ambienti distinti della stessa macro-applicazione non vengono mappati alla medesima destinazione condivisa.
 - **Versione/artefatto:** build immutabile identificata dal tag protetto; il tag è sufficiente come identificativo funzionale della versione del componente.
-- **Release:** snapshot completo e versionato della composizione di una macro-applicazione, con una versione/tag per ogni componente. La versione della Release segue SemVer; lo stesso numero identifica la stessa composizione in tutte le promozioni. Il confronto con la Release precedente evidenzia quali componenti hanno un tag modificato; se cambia la composizione, si crea una nuova Release versionata.
-- **Stato della Release:** unico stato del ciclo di vita, con i valori `PIANIFICATO`, `IN CORSO`, `COMPLETATO`; non sono previsti stati separati per componente o promozione.
-- **Promozione:** registrazione manuale che una Release è stata portata in un ambiente. Si conserva ambiente, timestamp e utente; non si definisce uno stato separato per la promozione.
+- **Release:** snapshot completo e versionato della composizione di una macro-applicazione, con una versione/tag per ogni componente, una Release di base opzionale (assente per la prima Release) e un target di promozione. Chi crea la Release sceglie il numero SemVer, la base per il confronto e l'ambito/target iniziale. Lo stesso numero identifica la stessa composizione in tutte le promozioni; il confronto con la base evidenzia i componenti con tag modificato.
+- **Stato della Release:** unico stato del ciclo di vita, con i valori `PIANIFICATO`, `IN CORSO`, `COMPLETATO`; non sono previsti stati separati per componente o promozione. Il completamento dipende dagli ambienti/obiettivi definiti per quella Release: può essere completata anche in `TEST` e non è imposto il raggiungimento della produzione. Se dopo il completamento si aggiungono nuovi target, la riapertura dello stato è un comportamento da definire.
+- **Promozione:** registrazione manuale del Team Leader che una Release è stata portata in un ambiente. Si conserva ambiente, timestamp e utente; non si richiede un'evidenza né si definisce uno stato separato per la promozione.
+- **Connessione Jira utente:** associazione tra utente della piattaforma e token Jira personale, se supportato; il segreto è custodito cifrato e l'utente può aggiornarlo o revocarlo.
 - **Incident:** elemento Jira collegato, quando possibile, ad applicazione, componente e ambiente interessati.
 
 ### 6.2 Tipologie di dipendenza
@@ -134,16 +135,16 @@ Poiché oggi le dipendenze non sono documentate, la loro assenza dal catalogo no
 
 ### 7.2 Creazione di una Release coordinata
 
-1. Il team crea una Release per la macro-applicazione e assegna una versione SemVer (`MAJOR.MINOR.PATCH`).
-2. Si associa alla Release la composizione dei componenti e dei relativi tag immutabili.
-3. Alla creazione si seleziona manualmente `SVILUPPO` come primo ambiente; successivamente si aggiungono e registrano le promozioni verso `TEST` e `PRODUZIONE`, nell'ordine previsto.
-4. La Release viene creata con stato `PIANIFICATO`.
+1. Chi crea la Release sceglie il numero SemVer (`MAJOR.MINOR.PATCH`) e decide quale parte incrementare in base al cambiamento; se esiste, seleziona anche la Release di base. La prima Release dell'applicazione non ha una base precedente.
+2. La Release contiene lo snapshot completo dei componenti e dei rispettivi tag immutabili.
+3. Il creatore definisce l'ambiente o il percorso target della Release. Il flusso abituale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma gli ambienti possono essere aggiunti man mano e la Release può avere un target che si ferma, per esempio, a `TEST`.
+4. La Release nasce sempre `PIANIFICATO`, anche se il target iniziale è `PRODUZIONE`; lo stato non è dedotto automaticamente dall'ambiente.
 5. La Release non avvia pipeline o deployment; il team continua a usare GitLab per l'esecuzione.
 
 ### 7.3 Rilascio indipendente e promozioni
 
 1. Un bug fix o un'altra modifica indipendente genera una nuova Release versionata, senza richiedere che tutti i componenti siano nuovamente distribuiti.
-2. La Release contiene uno snapshot completo dei tag di tutti i componenti. La vista di confronto con la Release precedente evidenzia i componenti modificati (tag cambiato) e quelli invariati.
+2. Chi crea la Release seleziona la Release di base da cui deriva. La nuova Release contiene uno snapshot completo dei tag di tutti i componenti e confronta il proprio manifest con quello della base, evidenziando i tag modificati e quelli invariati.
 3. La stessa Release può essere promossa progressivamente verso diversi ambienti; ogni promozione viene registrata sulla Release esistente, senza crearne una nuova solo per cambiare ambiente.
 4. Lo stato resta unico a livello di Release e viene aggiornato tra `PIANIFICATO`, `IN CORSO` e `COMPLETATO`; non si assegnano stati separati ai singoli componenti o alle promozioni.
 
@@ -153,14 +154,15 @@ Il tag identifica la versione immutabile del componente, mentre il numero di ver
 
 Dopo ogni promozione, il Team Leader la registra manualmente nella piattaforma. Il record contiene ambiente di destinazione, numero di versione della Release e data/ora/utente della registrazione. Non è richiesta un'evidenza allegata né un riferimento obbligatorio alla pipeline.
 
-Lo stato `PIANIFICATO`, `IN CORSO` o `COMPLETATO` appartiene esclusivamente alla Release. La cronologia delle promozioni conserva i passaggi nei diversi ambienti, ma non introduce stati di workflow per singola promozione o componente. Interpretazione iniziale da validare: `PIANIFICATO` prima della prima promozione; `IN CORSO` dopo la prima promozione e fino alla produzione; `COMPLETATO` quando il Team Leader registra la promozione in `PRODUZIONE`.
+Lo stato `PIANIFICATO`, `IN CORSO` o `COMPLETATO` appartiene esclusivamente alla Release. La cronologia delle promozioni conserva i passaggi nei diversi ambienti, ma non introduce stati di workflow per singola promozione o componente. Proposta: `PIANIFICATO` alla creazione; `IN CORSO` quando inizia il percorso di promozione; `COMPLETATO` quando il target o l'ambito scelto dal creatore è raggiunto e il Team Leader lo registra. Il target può fermarsi a `TEST`, oppure essere direttamente `PRODUZIONE`: l'ambiente non determina da solo lo stato. Resta da definire se aggiungere un nuovo target a una Release già completata la riapra `IN CORSO`.
 
 In futuro si potrà automatizzare la registrazione delle promozioni se viene individuata una fonte affidabile di eventi runtime. Il solo `.gitlab-ci.yml` non fornisce a priori l'ambiente target; l'integrazione automatica non è un prerequisito per l'MVP.
 
 ### 7.5 Gestione operativa e incident
 
 - Jira resta il sistema di registrazione e gestione dell'incident; la piattaforma interroga Jira tramite API.
-- Il tool associa l'incident agli elementi del catalogo usando i campi `component` e versione del componente già presenti.
+- Chi registra un componente fornisce il filtro Jira (ad esempio JQL) che identifica gli incident da associare a quel componente; la piattaforma interroga Jira via API e legge i campi `component` e versione del componente.
+- Ogni utente dovrebbe poter collegare e gestire il proprio token Jira, se supportato; le query rispettano i permessi associati al token.
 - La vista operativa può mostrare incident per applicazione, componente e ambiente e collegare l'elemento originale Jira.
 - La correlazione automatica con versioni distribuite o dipendenze è un obiettivo da valutare; non va presunta senza dati sufficienti.
 
@@ -172,12 +174,14 @@ In futuro si potrà automatizzare la registrazione delle promozioni se viene ind
 | RF-02 | Associare uno o più repository GitLab ai componenti | MVP |
 | RF-03 | Registrare owner/team e rendere visibili le responsabilità mancanti | MVP |
 | RF-04 | Rappresentare dipendenze direzionali con tipo e stato di verifica, con validazione iniziale dei Senior Developer e aggiornamento deciso dal team | MVP, inizialmente con inserimento/conferma controllati |
-| RF-05 | Distinguere Release coordinate e indipendenti, assegnare una versione alla Release e consentirne promozioni successive tra ambienti | MVP |
-| RF-06 | Gestire esclusivamente lo stato della Release (`PIANIFICATO`, `IN CORSO`, `COMPLETATO`) e registrare manualmente le promozioni effettuate | MVP |
+| RF-05 | Distinguere Release coordinate e indipendenti, assegnare una versione SemVer, registrare base e target della Release e consentirne promozioni successive | MVP |
+| RF-06 | Gestire esclusivamente lo stato della Release (`PIANIFICATO`, `IN CORSO`, `COMPLETATO`) in base al target/ambito scelto, senza imporre la produzione | MVP |
 | RF-07 | Conservare composizione/tag della Release e cronologia delle promozioni per ambiente, senza stati separati per componente o promozione | MVP |
-| RF-08 | Collegare incident Jira al catalogo usando i campi componente e versione già presenti, senza duplicarne la gestione | MVP, da verificare il metodo di integrazione Jira |
+| RF-08 | Collegare gli incident Jira al catalogo usando i campi componente e versione e il filtro Jira associato al componente | MVP, tramite API Jira |
 | RF-09 | Mostrare fonte, data di aggiornamento e qualità/completezza dei dati | MVP |
 | RF-10 | Avviare o modificare pipeline/deployment | Fuori ambito iniziale |
+| RF-11 | Consentire a chi registra un componente di fornire/modificare il filtro Jira usato per trovare i relativi incident | MVP |
+| RF-12 | Consentire a ogni utente di aggiungere, gestire, ruotare e revocare i propri token Jira, se compatibile con la tipologia di Jira adottata | Da valutare tecnicamente; obiettivo richiesto |
 
 ## 9. Integrazioni e fonti di dato
 
@@ -185,10 +189,11 @@ In futuro si potrà automatizzare la registrazione delle promozioni se viene ind
 |---|---|---|
 | Repository, branch/tag e pipeline | GitLab | Definire modalità di accesso e permessi in sola lettura |
 | Tag/versione costruita | Tag immutabile in GitLab; selezione del tag nella Release | Il tag è sufficiente come identificativo della versione del componente; ogni correzione genera un nuovo tag |
-| Ambiente target e promozioni | Nuova piattaforma, inserimento manuale alla creazione e per le promozioni successive | Percorso previsto: `SVILUPPO` → `TEST` → `PRODUZIONE`; gli ambienti successivi vengono aggiunti man mano |
-| Versione della Release e tag componenti | Versione SemVer assegnata nella piattaforma e tag GitLab immutabili | Il tag è l'identificativo di versione sufficiente per i componenti; definire le regole di incremento MAJOR/MINOR/PATCH |
+| Ambiente target e promozioni | Nuova piattaforma, inserimento manuale alla creazione e per le promozioni successive | Percorso usuale `SVILUPPO` → `TEST` → `PRODUZIONE`, non vincolante: il creatore definisce il target della Release e può aggiungere ambienti in seguito |
+| Versione della Release e tag componenti | Versione SemVer scelta dal creatore e tag GitLab immutabili | Il creatore sceglie l'incremento MAJOR/MINOR/PATCH; il tag è sufficiente per identificare la versione del componente |
 | Promozioni effettuate | Registrazione manuale del Team Leader nella piattaforma | Nessuna evidenza allegata; si registrano Release, ambiente e timestamp, senza stato separato per la promozione |
-| Incident | Jira tramite API Jira | Sono già presenti i campi componente e versione del componente; definire endpoint/permessi e mappatura dei campi |
+| Incident e filtri per componente | Jira tramite API; filtro (ad esempio JQL) fornito da chi registra il componente | Recuperare i campi `component` e versione; verificare il filtro e applicare i permessi Jira dell'utente |
+| Token API Jira | Token personale gestito dal singolo utente, se supportato dal deployment Jira | Archiviazione cifrata, rotazione e revoca; definire quale utente-token viene usato per query condivise/background |
 | Dipendenze | Catalogo curato nella piattaforma dai team | Validazione iniziale dei Senior Developer; aggiornamenti decisi dal team |
 | Owner e team | Da definire nel catalogo e/o integrare da fonti aziendali | Developer e Team Leader operano nel tool; soltanto il Team Leader può registrare/promuovere una Release |
 
@@ -200,13 +205,13 @@ Il principio è mantenere una fonte autorevole per ciascun dato: GitLab per repo
 2. **Catalogo componenti:** repository, owner, pipeline e collegamenti correlati.
 3. **Grafo dipendenze:** componenti a monte/a valle, tipologia e stato di verifica.
 4. **Matrice ambiente/versione:** per ciascun ambiente della macro-applicazione, mostrare l'ultima Release promossa e la relativa composizione di tag.
-5. **Vista Release:** versione SemVer, confronto con la Release precedente (componenti modificati/invariati), stato globale e cronologia delle promozioni.
+5. **Vista Release:** versione SemVer, confronto con la Release di base scelta dal creatore (componenti modificati/invariati), target, stato globale e cronologia delle promozioni.
 6. **Vista operativa:** incident Jira aperti e componenti/ambienti associati.
 
 ## 11. Requisiti non funzionali da approfondire
 
 - **Autenticazione e autorizzazione:** Developer e Team Leader possono operare nel tool; la promozione e la registrazione delle promozioni sono riservate al Team Leader. La validazione iniziale delle dipendenze è svolta dai Senior Developer come responsabilità di processo.
-- **Sicurezza delle integrazioni:** credenziali/API token custoditi in modo sicuro e con privilegi minimi; nessuna credenziale deve essere salvata nel catalogo o nei log.
+- **Sicurezza delle integrazioni:** valutare token Jira personali gestiti da ogni utente; cifrarli a riposo, mostrarli mascherati dopo il salvataggio e consentire rotazione/revoca. Applicare privilegi minimi e non scrivere segreti in catalogo o log; le chiamate devono rispettare i permessi Jira dell'utente associato al token.
 - **Auditabilità:** tracciare modifiche manuali a dipendenze, ownership, release e configurazione delle integrazioni.
 - **Affidabilità dei dati:** esporre errori di sincronizzazione e timestamp dell'ultimo aggiornamento.
 - **Scalabilità:** il numero iniziale stimato di circa 40 repository per applicazione deve essere verificato; il modello deve comunque supportare più applicazioni senza assunzioni sul numero fisso di componenti.
@@ -220,13 +225,13 @@ Un MVP utile dovrebbe concentrarsi sulle lacune con maggiore impatto e minor dip
 1. catalogo multi-applicazione di componenti, repository, team e ambienti configurati per macro-applicazione;
 2. integrazione in sola lettura con GitLab per repository, tag e pipeline;
 3. definizione e visualizzazione controllata delle dipendenze, con validazione iniziale dei Senior Developer e aggiornamenti governati dal team;
-4. creazione di Release SemVer con snapshot completo dei tag e confronto che evidenzia i componenti modificati;
-5. promozione progressiva `SVILUPPO` → `TEST` → `PRODUZIONE`, registrata manualmente dal Team Leader senza allegare evidenze;
+4. creazione di Release SemVer con snapshot completo dei tag, Release di base esplicita e confronto che evidenzia i componenti modificati;
+5. promozioni registrate manualmente dal Team Leader senza evidenze; il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma ogni Release può definire un target specifico;
 6. unico stato di Release (`PIANIFICATO`, `IN CORSO`, `COMPLETATO`), senza stati per componente o singola promozione;
 7. collegamento a Jira tramite API per leggere gli incident e i campi componente/versione, senza replicare il workflow incident;
 8. avvio/configurazione dell'applicazione pilota Tutor e indicatori di provenienza e aggiornamento dei dati.
 
-La dipendenza critica per l'MVP è definire un flusso di promozione manuale semplice, riservato al Team Leader. Come interpretazione iniziale, la Release diventa `COMPLETATO` quando la promozione in `PRODUZIONE` viene registrata; il criterio va validato dal team. L'eventuale registrazione automatica tramite pipeline o altri sistemi resta un'evoluzione futura.
+La dipendenza critica per l'MVP è definire un flusso di promozione manuale semplice, riservato al Team Leader, e registrare per ogni Release il target/ambito atteso. Lo stato `COMPLETATO` dipende dal raggiungimento di tale target, che può essere anche `TEST`; non è vincolato alla produzione. L'eventuale registrazione automatica tramite pipeline o altri sistemi resta un'evoluzione futura.
 
 ## 13. Rischi e mitigazioni
 
@@ -245,27 +250,29 @@ La dipendenza critica per l'MVP è definire un flusso di promozione manuale semp
 
 - La piattaforma sarà multi-applicazione; il numero iniziale di applicazioni non è stimabile.
 - Applicazione pilota: **Tutor**. Componenti iniziali: `tutor-anagrafiche`, `tutor-infrazioni`, `tutor-portali`, `admin-tutor`, `admin-ps`.
-- Utenti iniziali: Developer e Team Leader. Entrambi operano nel tool; la promozione e la registrazione delle promozioni sono riservate al Team Leader. Non è richiesta alcuna evidenza allegata.
-- Ambienti configurati manualmente per ogni macro-applicazione e promossi nell'ordine `SVILUPPO` → `TEST` → `PRODUZIONE`, aggiungendoli progressivamente alla Release.
-- La Release usa SemVer (`MAJOR.MINOR.PATCH`), contiene lo snapshot completo dei tag dei componenti e mantiene lo stesso numero durante le promozioni.
-- Il confronto con la Release precedente deve evidenziare i componenti il cui tag è cambiato.
-- Lo stato esiste solo a livello di Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`. Proposta: Planned prima della prima promozione, In corso dopo la prima promozione e fino a produzione, Completed quando il Team Leader registra la promozione in produzione.
+- Utenti iniziali: Developer e Team Leader. Entrambi operano nel tool; solo il Team Leader può promuovere e registrare una promozione. Non è richiesta evidenza allegata.
+- Gli ambienti sono configurati manualmente per macro-applicazione. Il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il creatore definisce il target della singola Release e può aggiungere ulteriori ambienti man mano.
+- La Release usa SemVer (`MAJOR.MINOR.PATCH`); chi la crea sceglie il numero/incremento e la Release di base.
+- Ogni Release contiene uno snapshot completo dei tag dei componenti; il confronto con la Release di base evidenzia i componenti modificati.
+- Lo stato esiste solo a livello di Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`. Il completamento dipende dal target definito per quella Release e non richiede necessariamente la produzione.
 - I tag dei componenti sono protetti e immutabili; ogni correzione genera un nuovo tag. Il tag è sufficiente come identificativo della versione del componente.
-- Jira viene interrogato tramite API Jira; gli incident hanno già i campi componente e versione del componente.
-- Le Release e le dipendenze sono decise/condivise dal team; le dipendenze oggi non sono documentate e la prima validazione è svolta dai Senior Developer.
+- Chi registra un componente fornisce anche il filtro Jira per identificare gli incident correlati. Jira viene interrogato tramite API e contiene già i campi componente e versione.
+- Si desidera che ogni utente possa aggiungere e gestire il proprio token Jira, se fattibile; i token devono essere protetti e usati nel rispetto dei permessi dell'utente.
+- Le dipendenze sono decise dal team e oggi non sono documentate; la validazione iniziale è svolta dai Senior Developer.
 
 ### 14.2 Punti da approfondire
 
-1. Quali regole interne determinano l'incremento MAJOR, MINOR o PATCH e la numerazione è univoca per macro-applicazione?
-2. In presenza di Release parallele, quale Release/versione usare come confronto per evidenziare i componenti modificati?
-3. Per l'integrazione Jira API, quali progetti/chiavi Jira e filtri (ad esempio JQL) definiscono gli incident da importare? Quali permessi di sola lettura e modalità di autenticazione usare? Non servono credenziali condivise in chat: andranno configurate in modo sicuro nell'ambiente applicativo.
-4. Confermare che il passaggio a `COMPLETATO` avvenga alla registrazione della promozione in `PRODUZIONE`.
+1. **Confronto tra Release:** proposta: al momento della creazione, chi crea la Release seleziona la Release di base da cui deriva; il confronto evidenzia i tag cambiati rispetto a quella base. In questo modo una Release di hotfix non viene confrontata per errore con una Release parallela più recente ma non correlata. La scelta esplicita della base è adatta al vostro flusso?
+2. **Stato e target:** se una Release è `COMPLETATO` per il target `TEST` e in seguito viene aggiunta la promozione a `PRODUZIONE`, deve tornare `IN CORSO` oppure si gestisce in altro modo?
+3. **Token Jira per utente:** quale versione/tipo di Jira è in uso (Cloud o Data Center)? La piattaforma deve capire se supporta token personali gestibili dagli utenti e come usare il token nelle query condivise o in background. Le credenziali non vanno inviate in chat.
+4. **Filtro per componente:** confermare il formato del filtro inserito da chi registra il componente (per esempio JQL) e se va validato subito tramite API.
 
 ## 15. Glossario
 
 - **Applicazione:** sistema composto da più componenti gestiti con una vista di prodotto o servizio.
 - **Componente:** unità architetturale e/o distribuibile, come un frontend o un servizio backend.
-- **Release:** snapshot versionato della composizione di una macro-applicazione, con stato globale e cronologia delle promozioni tra ambienti.
+- **Release:** snapshot SemVer della composizione di una macro-applicazione, con stato globale e cronologia delle promozioni tra ambienti.
+- **Release di base:** Release scelta come origine della nuova Release e riferimento per evidenziare i componenti/tag modificati.
 - **Promozione:** registrazione manuale del passaggio di una Release in un ambiente, senza stato separato dalla Release.
 - **Ambiente:** destinazione configurata manualmente per una macro-applicazione; ambienti diversi della stessa macro-applicazione non sono alias della stessa destinazione.
 - **Baseline:** insieme esplicito di versioni compatibili o concordate per una release.
