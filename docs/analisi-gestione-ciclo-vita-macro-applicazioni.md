@@ -279,3 +279,7 @@ La dipendenza critica per l'MVP è definire un flusso di promozione manuale semp
 - **Ambiente:** destinazione configurata manualmente per una macro-applicazione; ambienti diversi della stessa macro-applicazione non sono alias della stessa destinazione.
 - **Baseline:** insieme esplicito di versioni compatibili o concordate per una release.
 - **Fonte autorevole:** sistema nel quale un dato viene creato e mantenuto come riferimento primario.
+
+## Documenti collegati
+
+- [Specificazione MVP: scenari d'uso e criteri di accettazione](specifica-mvp-scenari-criteri-accettazione.md)
