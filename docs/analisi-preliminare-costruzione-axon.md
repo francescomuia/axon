@@ -1,12 +1,12 @@
 # Analisi preliminare per la costruzione di Axon
 
-**Stato:** analisi di prodotto e tecnica da discutere; nessuna decisione tecnologica è approvata in questo documento.
+**Stato:** analisi in corso. Stack applicativo e piattaforma di deploy confermati dall'utente; identità, secret management ed email ancora da decidere.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
 ## 1. Scopo e metodo
 
-Axon non è ancora un'applicazione: nel repository sono presenti requisiti e documentazione, non codice applicativo. Questo documento organizza l'analisi necessaria per iniziare a costruirla. Le scelte su linguaggio, framework, database, hosting e identità sono esplicitamente lasciate aperte per una decisione condivisa.
+Axon non è ancora un'applicazione: nel repository sono presenti requisiti e documentazione, non codice applicativo. Questo documento organizza l'analisi necessaria per iniziare a costruirla. Sono state confermate le tecnologie Java/Quarkus, Angular e PostgreSQL, oltre al deploy su cluster Kubernetes. Non è invece disponibile/individuato un provider di identità, né sono stati individuati servizi aziendali approvati per secret management e email.
 
 Metodo proposto:
 
@@ -34,13 +34,13 @@ Il manifest Tutor già concordato (Release `1.0.0`, senza base, target `TEST`) �
 
 | Attore | Responsabilità/capacità previste | Aspetto da definire |
 |---|---|---|
-| Developer | Configura e consulta il catalogo; crea e consulta Release | Fonte dell'identità e assegnazione alla macro-applicazione |
-| Team Leader | Opera come il Developer; in esclusiva registra promozioni e completa la Release | Come viene assegnato e revocato il ruolo |
+| Developer | Configura e consulta il catalogo; crea e consulta Release | Fonte dell'identità e assegnazione alla macro-applicazione da definire |
+| Team Leader | Opera come il Developer; in esclusiva registra promozioni e completa la Release | Come viene assegnato e revocato il ruolo da definire |
 | Senior Developer | Valida inizialmente le dipendenze secondo processo | Se la validazione debba diventare un permesso/funzione in Axon nel primo MVP |
 | Creatore della macro-applicazione | Configura il token tecnico Jira e la relativa scadenza | Se il ruolo è distinto o coincide con un ruolo già esistente |
 | Amministratori Jira | Forniscono il token tecnico | Canale aziendale sicuro per consegna e rotazione |
 
-Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. Non sono ancora definiti SSO/identity provider, processo di provisioning, gruppi aziendali o utenti esterni.
+Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. L'utente ha confermato che al momento non è disponibile/individuato un provider di identità. Restano da analizzare il meccanismo iniziale di autenticazione, il provisioning, la gestione dei gruppi e il possibile passaggio futuro a SSO.
 
 ## 4. Modello concettuale
 
@@ -154,48 +154,60 @@ Prima di un pilota reale, i test dovrebbero coprire almeno:
 
 Il collaudo funzionale iniziale usa il manifest Tutor già documentato. La verifica reale di tag/JQL è stata dichiarata dall'utente; l'app dovrà comunque acquisire lo stato corrente dalle integrazioni al momento previsto dal flusso.
 
-## 9. Opzioni architetturali da confrontare
+## 9. Decisioni tecniche raccolte e conseguenze
 
-Non è stata scelta una tecnologia. Prima di decidere occorre considerare competenze del team, standard aziendali, hosting, identity provider, osservabilità e manutenzione.
+### Decisioni confermate dall'utente
 
-| Opzione | Vantaggi possibili | Costi/attenzioni | Da verificare |
-|---|---|---|---|
-| Monolite modulare con UI server-rendered | Un deploy e un modello di dominio; rapido per flussi CRUD e audit | Interattività più limitata; scelta del framework e competenze del team | Linguaggio standard aziendale, supporto, componenti UI |
-| Backend API + frontend SPA | API riutilizzabile, UI ricca e indipendente | Due build/deploy, più superficie e autenticazione da coordinare | Necessità reale di client multipli e competenze frontend/backend |
-| Framework full-stack con frontend integrato | Sviluppo rapido con un solo stack e possibilità di UI ricca | Lock-in/complessità dell'ecosistema specifico | Standard e skill interni, necessità di API separata |
+| Area | Decisione | Conseguenza per l'analisi |
+|---|---|---|
+| Backend | Java con Quarkus | Definire moduli applicativi, API e strategia di test in questo stack |
+| Frontend | Angular | Axon avrà un frontend SPA e un backend HTTP/API; concordare il contratto API e il modello di autenticazione browser/API |
+| Database | PostgreSQL | Definire schema relazionale, migrazioni, transazioni, backup e gestione connessioni |
+| Deploy | Cluster Kubernetes | Analizzare immagini/container, configurazione, secret injection, ingress/TLS, probe, risorse, logging/metriche e pipeline di rilascio |
+| Identity provider | Nessuno disponibile/individuato al momento | Scegliere una soluzione iniziale sicura e progettare la compatibilità con un eventuale SSO futuro |
+| Secret manager e servizio email | Nessuno disponibile/individuato al momento | Definire prerequisiti prima di integrare token Jira e reminder email; i secret Kubernetes da soli non equivalgono automaticamente a un sistema di cifratura/gestione chiavi approvato |
 
-Anche la persistenza è da approvare: database relazionale è coerente con relazioni, vincoli, audit e transazioni; il prodotto specifico deve seguire gli standard gestiti dall'azienda. La scelta di un database embedded per sviluppo locale non determina il database di produzione.
+La decisione Java/Quarkus + Angular implica un'architettura con frontend e backend distinti almeno a livello di build. Resta da decidere se rilasciarli come due workload/immagini separati o con un packaging coordinato. PostgreSQL è il database scelto; resta da individuare il servizio/cluster gestito, l'ambiente di sviluppo e la modalità di migrazione.
 
-### Raccomandazione provvisoria (non approvata)
+### Analisi architetturale conseguente
 
-Mantenere un **monolite modulare** per il primo MVP e un **database relazionale** gestito in produzione. Separare i moduli di catalogo, Release, integrazioni, identità e notifiche dentro la stessa applicazione. Valutare UI server-rendered oppure frontend/API solo dopo aver conosciuto stack e standard aziendali. Questa è una proposta di analisi, non una decisione già presa.
+- **Frontend Angular:** interfaccia per catalogo, manifest, confronto e cronologia; non deve contenere segreti né essere l'unico punto di enforcement dei permessi.
+- **Backend Quarkus:** API e regole di dominio autorevoli, validazione server-side, autorizzazione, audit e adattatori GitLab/Jira.
+- **PostgreSQL:** persistenza transazionale per catalogo, Release, snapshot, target, promozioni, audit applicativo e configurazioni non segrete.
+- **Kubernetes:** esecuzione dei workload e configurazione runtime. Lo storage dei token va progettato rispetto a un secret manager/KMS e alle pratiche del cluster, non assumendo che il database o i manifest contengano segreti in chiaro.
+- **Integrazioni:** client/adattatori backend separati per GitLab, Jira e email, con timeout, retry controllati, audit senza segreti e test sostituibili con mock.
+- **Autenticazione:** requisito ancora aperto. La soluzione iniziale dovrà essere compatibile con l'architettura Angular/API, con autorizzazione per macro-applicazione e ruoli Developer/Team Leader; evitare account condivisi e password hardcoded.
+
+Non propongo ancora una libreria di autenticazione, un provider OIDC, uno schema di sessione/token, uno strumento di secret management o un prodotto email: vanno scelti insieme in base agli standard e alle capacità del cluster.
 
 ## 10. Questioni da risolvere congiuntamente prima del coding
 
-### Bloccanti per scegliere architettura
+### Architettura e piattaforma
 
-1. Esistono standard o preferenze aziendali per linguaggio/framework, database, pipeline CI e hosting?
-2. Quale provider di identità/SSO e modello di provisioning utenti/ruoli sono disponibili?
-3. Dove sarà eseguito Axon (cloud/on-prem, Kubernetes/PaaS/VM) e quali requisiti di rete/accesso a GitLab/Jira deve rispettare?
-4. Quale servizio approvato gestisce segreti e chiavi di cifratura? Quale servizio email è disponibile?
+1. Preferiamo due immagini/workload distinti (Angular statico + API Quarkus) o un packaging/deploy coordinato? Quali standard Kubernetes sono già adottati (Ingress, registry, CI/CD, osservabilità)?
+2. Quale servizio PostgreSQL sarà disponibile nei vari ambienti? Come saranno gestiti schema migration, backup e ripristino?
+3. In assenza di un identity provider, quale autenticazione iniziale è ammessa dall'organizzazione? È accettabile introdurre/gestire un IdP oppure serve una soluzione locale temporanea? Come avverrà poi la migrazione verso SSO?
+4. Quale secret manager/KMS può essere reso disponibile al cluster? Fino ad allora, è possibile escludere i token Jira dal primo incremento e lavorare con adapter mock?
+5. Quale servizio email è previsto? Fino alla sua disponibilità, si rinvia la funzione email o si realizza solo il modello/notifica in-app?
 
-### Bloccanti per implementare le integrazioni
+### Integrazioni
 
-5. Come si autenticherà Axon all'istanza GitLab per leggere i tag: OAuth, access token di progetto/gruppo o altro meccanismo approvato?
-6. Quali permessi Jira e quali endpoint/campi sono necessari? Come vengono forniti/ruotati i token tecnici in sicurezza?
-7. Per le JQL, quale operazione/API Jira determina che il filtro è valido e quale utente/contesto deve essere usato per tale validazione?
+6. Come si autenticherà Axon all'istanza GitLab per leggere i tag: OAuth, token di progetto/gruppo o altro meccanismo approvato?
+7. Quali permessi Jira e quali endpoint/campi sono necessari? Come vengono forniti e ruotati i token tecnici in sicurezza?
+8. Per le JQL, quale operazione/API Jira determina la validità e quale identità/contesto deve essere usato?
 
 ### Confini del primo MVP
 
-8. Dipendenze, ownership e matrice ambiente/versione sono nel primo rilascio o dopo il pilota Tutor?
-9. La prima Release Tutor deve essere creabile solo dopo una lettura live GitLab oppure è ammessa una modalità esplicitamente manuale/di bootstrap, con provenienza marcata?
-10. Il completamento avviene con azione esplicita del Team Leader dopo la promozione al target, oppure il sistema completa automaticamente registrata quella promozione?
-11. Quali azioni modificano una Release già creata e quale storia deve conservarsi?
+9. Dipendenze, ownership e matrice ambiente/versione sono nel primo rilascio o dopo il pilota Tutor?
+10. La prima Release Tutor deve richiedere una lettura GitLab live oppure è ammessa una modalità di bootstrap esplicitamente marcata come manuale?
+11. Il completamento avviene con azione esplicita del Team Leader dopo la promozione al target, oppure automaticamente alla registrazione della promozione al target?
+12. Quali modifiche sono ammesse su una Release già creata e quale storia deve conservarsi?
 
 ## 11. Prossimi passi proposti
 
-1. Rivedere questo documento insieme e risolvere prima le decisioni bloccanti.
-2. Aggiornare la specifica MVP con le decisioni approvate, separando requisiti confermati, assunzioni e fuori-scope.
-3. Redigere una breve architettura tecnica decisionale (stack, componenti, confini, autenticazione, dati, deploy e sicurezza), con decisioni registrate e motivazioni.
-4. Definire una milestone e test di accettazione per la prima fetta end-to-end Tutor.
-5. Iniziare il coding solo dopo l'approvazione dell'analisi e delle scelte tecniche necessarie.
+1. Confermare questo riepilogo delle decisioni Java/Quarkus, Angular, PostgreSQL e Kubernetes.
+2. Risolvere congiuntamente prima autenticazione/ruoli, modalità temporanea senza IdP, secret management e canale email; senza tali decisioni non introdurre token reali né reminder email.
+3. Concordare i dettagli di packaging e deploy Kubernetes e la disponibilità PostgreSQL per ambienti di sviluppo/test.
+4. Decidere i punti ancora aperti di dominio e il perimetro del primo incremento Tutor.
+5. Aggiornare la specifica e redigere decisioni architetturali concise (API, moduli, identità, dati, sicurezza e deploy) sulla base delle scelte approvate.
+6. Iniziare il coding solo dopo l'approvazione congiunta dell'analisi e delle decisioni tecniche necessarie.
