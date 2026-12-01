@@ -170,7 +170,7 @@ Sono stati forniti repository, tag e filtri JQL dei cinque componenti Tutor. Il 
 
 Restano da raccogliere/verificare:
 
-- `tutor-infrazioni` non ha ancora tag. La prima Release resta bloccata finché non viene pubblicato il primo tag immutabile tramite il processo GitLab esistente oppure il team definisce un'eccezione esplicita per i componenti senza tag.
+- Per `tutor-infrazioni` è stato scelto il tag `1.0` per il manifest iniziale; va verificato che sia presente in GitLab. Se non è presente, va pubblicato tramite il processo GitLab esistente prima di creare la Release.
 - Verificare che repository e tag elencati siano ancora corretti e presenti in GitLab; il tag è usato come stringa identificativa, non ordinato numericamente.
 - Confermare con Jira Cloud che i cinque filtri JQL siano validi e restituiscano gli incident attesi.
 - Configurare l'elenco effettivo degli ambienti Tutor; il percorso usuale indicato è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può variare per Release.
@@ -179,7 +179,7 @@ Restano da raccogliere/verificare:
 
 ## 9. Assunzioni da confermare nel walkthrough
 
-1. È confermato che `tutor-infrazioni` non ha tag. La prima Release richiede quindi il primo tag immutabile del componente oppure una decisione esplicita del team che ammetta componenti senza tag nel manifest.
+1. Per `tutor-infrazioni` il tag scelto per la prima Release è `1.0`; va verificato che esista su GitLab e, in caso contrario, va creato tramite il processo GitLab prima di compilare lo snapshot.
 2. La Release di bug fix eredita dalla base i tag non modificati; la promozione registra la Release completa e il diff identifica il componente o i componenti da rilasciare.
 3. La promozione in `TEST` può completare una Release se `TEST` è il suo target corrente.
 4. Se una Release completata viene estesa a `PRODUZIONE`, torna `IN CORSO`.

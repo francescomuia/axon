@@ -23,7 +23,7 @@ AND "component[select list (cascading)]" IN cascadeOption(22677, 22678)
 ### `tutor-infrazioni`
 
 - **Repository:** `git@tch-gitlab01.gruppo.autostrade.it:sistemi-tech/tutor/tutor-be/tutor-infrazioni.git`
-- **Tag:** nessun tag presente nel repository (confermato dall'utente).
+- **Tag selezionato per il manifest iniziale:** `1.0` (indicato dall'utente). La presenza effettiva del tag nel repository GitLab non è ancora stata verificata; se non è presente, va creato con il flusso GitLab esistente.
 - **Filtro Jira (JQL):**
 
 ```jql
@@ -32,7 +32,7 @@ AND issuetype = Bug
 AND "component[select list (cascading)]" IN cascadeOption(22187, 22188)
 ```
 
-> **Punto bloccante per la prima Release:** è confermato che `tutor-infrazioni` non ha ancora tag. Poiché il manifest concordato contiene uno snapshot completo con un tag per componente, la prima Release non può essere creata secondo la regola attuale finché non viene pubblicato il primo tag immutabile con il processo GitLab esistente, oppure finché il team non approva una regola esplicita per i componenti non ancora taggati.
+> **Verifica necessaria prima della prima Release:** `1.0` è il tag scelto per `tutor-infrazioni`. Lo snapshot completo può essere creato quando il tag risulta presente in GitLab; se non è ancora stato pubblicato, va creato con il processo GitLab esistente.
 
 ### `tutor-portali`
 
