@@ -164,18 +164,22 @@ Collegare gli incident Jira ai componenti usando filtri JQL definiti nel catalog
 | US-06 | Come utente, voglio gestire il mio token foreground; come creatore della macro-applicazione, voglio registrare il token tecnico background fornito dagli amministratori Jira e la sua scadenza, così da interrogare Jira in entrambi i contesti. | MVP |
 | US-07 | Come utente della macro-applicazione, voglio ricevere un promemoria in-app e via email sette giorni prima della scadenza del token background. | MVP |
 
-## 8. Dati da raccogliere per rendere eseguibile il pilota
+## 8. Dati del pilota e aspetti ancora da raccogliere
 
-- URL/percorso dei cinque repository GitLab Tutor.
-- Tag iniziali disponibili per ciascun componente e convenzione SemVer già in uso, se esistente.
-- Ambienti Tutor effettivi e loro configurazione; il percorso previsto è `SVILUPPO` → `TEST` → `PRODUZIONE`.
-- Un filtro JQL per ciascun componente, fornito dal referente che lo registra e validato con Jira Cloud.
-- Identificativo e scadenza del token tecnico fornito dagli amministratori Jira, da inserire nella piattaforma attraverso un canale sicuro.
-- Modalità di invio email per i reminder e associazione degli utenti alle macro-applicazioni.
+Sono stati forniti repository, tag e filtri JQL dei cinque componenti Tutor. Il dettaglio è nel [registro inventario Tutor](tutor-inventario-iniziale.md). I dati sono riportati come ricevuti e **non sono ancora stati verificati interrogando GitLab o Jira**.
+
+Restano da raccogliere/verificare:
+
+- Per `tutor-infrazioni` è stato indicato `TAGS: EMPTY`: chiarire se il repository non ha tag o se l'elenco è incompleto. Lo snapshot completo richiede un tag per ogni componente.
+- Verificare che repository e tag elencati siano ancora corretti e presenti in GitLab; il tag è usato come stringa identificativa, non ordinato numericamente.
+- Confermare con Jira Cloud che i cinque filtri JQL siano validi e restituiscano gli incident attesi.
+- Configurare l'elenco effettivo degli ambienti Tutor; il percorso usuale indicato è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può variare per Release.
+- Gli amministratori Jira devono fornire il token tecnico e la relativa scadenza, da inserire nella piattaforma tramite un canale sicuro. Il token non deve essere salvato nel repository.
+- Definire l'integrazione email per i reminder e come associare tutti gli utenti Tutor alla notifica in-app/email.
 
 ## 9. Assunzioni da confermare nel walkthrough
 
-1. Per la prima Release Tutor, tutti e cinque i componenti hanno un tag da inserire nello snapshot.
+1. Per `tutor-infrazioni` è stato fornito `TAGS: EMPTY`. Prima della prima Release va confermato se non esistono tag o se l'elenco è incompleto; con la regola attuale lo snapshot completo resta bloccato finché manca un tag.
 2. La Release di bug fix eredita dalla base i tag non modificati; la promozione registra la Release completa e il diff identifica il componente o i componenti da rilasciare.
 3. La promozione in `TEST` può completare una Release se `TEST` è il suo target corrente.
 4. Se una Release completata viene estesa a `PRODUZIONE`, torna `IN CORSO`.
