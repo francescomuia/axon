@@ -1,12 +1,12 @@
 # Analisi preliminare per la costruzione di Axon
 
-**Stato:** analisi in corso. Stack applicativo e piattaforma di deploy confermati dall'utente; identità, secret management ed email ancora da decidere.
+**Stato:** analisi in corso. Stack, modalità di deploy, database e SMTP aziendale sono stati indicati dall'utente. L'introduzione di un IdP è accettabile; provider e gestione dei segreti restano da analizzare.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
 ## 1. Scopo e metodo
 
-Axon non è ancora un'applicazione: nel repository sono presenti requisiti e documentazione, non codice applicativo. Questo documento organizza l'analisi necessaria per iniziare a costruirla. Sono state confermate le tecnologie Java/Quarkus, Angular e PostgreSQL, oltre al deploy su cluster Kubernetes. Non è invece disponibile/individuato un provider di identità, né sono stati individuati servizi aziendali approvati per secret management e email.
+Axon non è ancora un'applicazione: nel repository sono presenti requisiti e documentazione, non codice applicativo. Questo documento organizza l'analisi necessaria per iniziare a costruirla. Sono stati indicati Java/Quarkus, Angular e PostgreSQL, deploy su Kubernetes con due immagini e uso degli standard aziendali di Ingress e registry. PostgreSQL risiederà nello stesso cluster; Liquibase con Quarkus è la proposta per le migrazioni dello schema. È accettabile introdurre un IdP; SMTP aziendale è il canale email previsto. Restano da identificare IdP, gestione sicura dei segreti e relativi dettagli di configurazione.
 
 Metodo proposto:
 
@@ -40,7 +40,7 @@ Il manifest Tutor già concordato (Release `1.0.0`, senza base, target `TEST`) �
 | Creatore della macro-applicazione | Configura il token tecnico Jira e la relativa scadenza | Se il ruolo è distinto o coincide con un ruolo già esistente |
 | Amministratori Jira | Forniscono il token tecnico | Canale aziendale sicuro per consegna e rotazione |
 
-Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. L'utente ha confermato che al momento non è disponibile/individuato un provider di identità. Restano da analizzare il meccanismo iniziale di autenticazione, il provisioning, la gestione dei gruppi e il possibile passaggio futuro a SSO.
+Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. Al momento non è individuato un provider di identità; l'utente ha confermato che è accettabile introdurne uno. Restano da analizzare scelta dell'IdP, provisioning, associazione gruppi/ruoli, integrazione OIDC tra Angular e Quarkus e processo di gestione utenti.
 
 ## 4. Modello concettuale
 
@@ -120,9 +120,9 @@ Da decidere: provider/canale email, cadenza del job, comportamento in caso di to
 |---|---|---|
 | GitLab | Leggere repository e tag; eventuali pipeline solo in una fase futura | Accesso read-only, istanza GitLab, OAuth/token tecnico, permessi, limiti/rate limit e sincronizzazione |
 | Jira Cloud | Validare JQL e leggere incident/campi richiesti | Token personale foreground; token tecnico background; scope minimi, endpoint, paginazione, gestione errori |
-| Identity/SSO | Autenticazione e ruoli | Provider aziendale, provisioning, gruppi e logout |
-| Email | Reminder a tutti gli utenti macro-app | Servizio aziendale, mittente, retry e audit invii |
-| Cifratura/secret store | Proteggere token | KMS/secret manager disponibile, rotazione chiavi, backup e ripristino |
+| Identity/SSO | Autenticazione e ruoli | IdP da scegliere; l'introduzione è accettabile, restano provisioning e gruppi |
+| Email | Reminder a tutti gli utenti macro-app | SMTP aziendale; endpoint, TLS, autenticazione e mittente da configurare |
+| Cifratura/secret store | Proteggere token e credenziali SMTP | Soluzione KMS/secret manager da individuare, rotazione chiavi e ripristino da definire |
 
 Le integrazioni vanno isolate dietro interfacce/adattatori, in modo che logica Release e test di dominio non dipendano da chiamate live. Le simulazioni sono utili in sviluppo, ma devono essere chiaramente distinguibili dai dati verificati dai sistemi reali.
 
@@ -136,6 +136,12 @@ Le integrazioni vanno isolate dietro interfacce/adattatori, in modo che logica R
 - Tracciamento di origine, timestamp e risultato delle sincronizzazioni GitLab/Jira.
 - Gestione di errori, timeout, rate limit e retry senza duplicare promozioni o notifiche.
 - Backup, retention, ripristino e ambiente di deploy da definire con gli owner aziendali.
+
+### Chiarimento: secret manager e KMS
+
+Axon dovrà usare credenziali che non sono configurazioni pubbliche: almeno il token tecnico Jira e le credenziali SMTP, e in futuro eventuali credenziali GitLab. **Secret manager** indica il servizio/strumento che conserva e consegna questi valori ai workload autorizzati; **KMS** (Key Management Service) gestisce le chiavi crittografiche usate per cifrare e decifrare i segreti. Possono essere servizi integrati o componenti distinti.
+
+Kubernetes può esporre valori ai pod tramite Secret, ma bisogna verificare come il cluster li cifra a riposo (per esempio nel datastore etcd), chi può leggerli, come avvengono rotazione e audit e se è previsto un KMS/secret store esterno. Il requisito non implica necessariamente un prodotto già esistente: serve capire quali controlli offre il cluster e, se insufficienti, concordare una soluzione. I token non devono finire in chat, codice, immagini, manifest versionati o log. Nessuna credenziale va fornita per questa analisi.
 
 ## 8. Qualità e criteri di verifica
 
@@ -161,34 +167,38 @@ Il collaudo funzionale iniziale usa il manifest Tutor già documentato. La verif
 | Area | Decisione | Conseguenza per l'analisi |
 |---|---|---|
 | Backend | Java con Quarkus | Definire moduli applicativi, API e strategia di test in questo stack |
-| Frontend | Angular | Axon avrà un frontend SPA e un backend HTTP/API; concordare il contratto API e il modello di autenticazione browser/API |
-| Database | PostgreSQL | Definire schema relazionale, migrazioni, transazioni, backup e gestione connessioni |
-| Deploy | Cluster Kubernetes | Analizzare immagini/container, configurazione, secret injection, ingress/TLS, probe, risorse, logging/metriche e pipeline di rilascio |
-| Identity provider | Nessuno disponibile/individuato al momento | Scegliere una soluzione iniziale sicura e progettare la compatibilità con un eventuale SSO futuro |
-| Secret manager e servizio email | Nessuno disponibile/individuato al momento | Definire prerequisiti prima di integrare token Jira e reminder email; i secret Kubernetes da soli non equivalgono automaticamente a un sistema di cifratura/gestione chiavi approvato |
+| Frontend | Angular | Axon avrà un frontend SPA e un backend HTTP/API; concordare contratto API e autenticazione browser/API |
+| Database | PostgreSQL nello stesso cluster Kubernetes | Definire schema relazionale, migrazioni, transazioni, backup, gestione connessioni e responsabilità operativa del database nel cluster |
+| Migrazioni DB | Liquibase con Quarkus, proposta dall'utente | Confermare modalità di esecuzione e coordinamento delle migrazioni nei deploy |
+| Deploy | Due immagini distinte su Kubernetes | Usare gli standard aziendali esistenti per Ingress e registry; restano configurazioni specifiche da documentare |
+| Identity provider | Non ancora individuato; l'introduzione di un IdP è accettabile | Confrontare opzioni e concordare chi gestisce utenti, gruppi/ruoli e integrazione OIDC |
+| Email | SMTP aziendale | Definire configurazione, mittente, requisiti TLS/autenticazione e segreti fuori dal codice |
+| Secret manager/KMS | Soluzione non ancora individuata | Chiarire cifratura a riposo, gestione/rotazione delle chiavi e accesso dei workload prima di memorizzare token Jira |
 
-La decisione Java/Quarkus + Angular implica un'architettura con frontend e backend distinti almeno a livello di build. Resta da decidere se rilasciarli come due workload/immagini separati o con un packaging coordinato. PostgreSQL è il database scelto; resta da individuare il servizio/cluster gestito, l'ambiente di sviluppo e la modalità di migrazione.
+La direzione indicata è frontend e backend in due immagini distinte: Angular per la UI e Quarkus per le API. Il deploy avverrà sul cluster Kubernetes aziendale usando gli standard già adottati per Ingress e registry; andranno raccolti i dettagli concreti di tali standard. PostgreSQL sarà ospitato nello stesso cluster. Liquibase con Quarkus è la proposta per le migrazioni, da precisare quanto a esecuzione, controllo delle versioni e gestione di eventuali rollback.
 
 ### Analisi architetturale conseguente
 
 - **Frontend Angular:** interfaccia per catalogo, manifest, confronto e cronologia; non deve contenere segreti né essere l'unico punto di enforcement dei permessi.
 - **Backend Quarkus:** API e regole di dominio autorevoli, validazione server-side, autorizzazione, audit e adattatori GitLab/Jira.
 - **PostgreSQL:** persistenza transazionale per catalogo, Release, snapshot, target, promozioni, audit applicativo e configurazioni non segrete.
-- **Kubernetes:** esecuzione dei workload e configurazione runtime. Lo storage dei token va progettato rispetto a un secret manager/KMS e alle pratiche del cluster, non assumendo che il database o i manifest contengano segreti in chiaro.
-- **Integrazioni:** client/adattatori backend separati per GitLab, Jira e email, con timeout, retry controllati, audit senza segreti e test sostituibili con mock.
-- **Autenticazione:** requisito ancora aperto. La soluzione iniziale dovrà essere compatibile con l'architettura Angular/API, con autorizzazione per macro-applicazione e ruoli Developer/Team Leader; evitare account condivisi e password hardcoded.
+- **Kubernetes:** esecuzione di due immagini/workload e configurazione runtime, usando Ingress e registry aziendali. PostgreSQL è previsto nello stesso cluster: vanno analizzati persistenza, backup, restore, aggiornamenti, disponibilità e responsabilità operative.
+- **Migrazioni:** Liquibase è la soluzione proposta con Quarkus. È da decidere se le migrazioni saranno eseguite all'avvio dell'applicazione o come job controllato nella pipeline/deploy, evitando esecuzioni concorrenti non coordinate.
+- **Integrazioni:** client/adattatori backend separati per GitLab, Jira e SMTP aziendale, con timeout, retry controllati, audit senza segreti e test sostituibili con mock.
+- **Autenticazione:** è accettabile introdurre un IdP ma non è ancora stato scelto quale. L'integrazione dovrà coprire Angular e Quarkus, ruoli Developer/Team Leader e appartenenza alla macro-applicazione; evitare account condivisi e password hardcoded.
+- **Credenziali:** endpoint/credenziali SMTP e token Jira devono arrivare ai workload mediante una modalità di gestione segreti concordata, senza inserirli nel repository, nelle immagini o nei log.
 
-Non propongo ancora una libreria di autenticazione, un provider OIDC, uno schema di sessione/token, uno strumento di secret management o un prodotto email: vanno scelti insieme in base agli standard e alle capacità del cluster.
+Non sono ancora scelti IdP/protocollo e modalità di sessione, soluzione secret manager/KMS o dettagli di connessione SMTP. L'utente ha chiesto chiarimenti sul secret management: la sezione seguente spiega il punto.
 
 ## 10. Questioni da risolvere congiuntamente prima del coding
 
 ### Architettura e piattaforma
 
-1. Preferiamo due immagini/workload distinti (Angular statico + API Quarkus) o un packaging/deploy coordinato? Quali standard Kubernetes sono già adottati (Ingress, registry, CI/CD, osservabilità)?
-2. Quale servizio PostgreSQL sarà disponibile nei vari ambienti? Come saranno gestiti schema migration, backup e ripristino?
-3. In assenza di un identity provider, quale autenticazione iniziale è ammessa dall'organizzazione? È accettabile introdurre/gestire un IdP oppure serve una soluzione locale temporanea? Come avverrà poi la migrazione verso SSO?
-4. Quale secret manager/KMS può essere reso disponibile al cluster? Fino ad allora, è possibile escludere i token Jira dal primo incremento e lavorare con adapter mock?
-5. Quale servizio email è previsto? Fino alla sua disponibilità, si rinvia la funzione email o si realizza solo il modello/notifica in-app?
+1. Quali sono i dettagli degli standard Kubernetes esistenti per Ingress e registry (controller/route, TLS, namespace, push/pull delle immagini)? Quali standard di pipeline e osservabilità si applicano?
+2. PostgreSQL sarà nello stesso cluster; quali sono le procedure per persistenza, backup/restore e aggiornamenti? Confermiamo Liquibase con Quarkus e, in tal caso, le migrazioni saranno un job di deploy o eseguite dall'applicazione all'avvio?
+3. È accettabile introdurre un IdP: quale prodotto/servizio si può adottare e chi ne gestirà utenti, gruppi/ruoli, MFA e ciclo di vita?
+4. Per secret manager/KMS intendo il sistema che conserva i token/credenziali e protegge le chiavi con cui sono cifrati. Il cluster cifra già i Kubernetes Secret in etcd e offre accesso/audit/rotazione adeguati? Se sì, possiamo usare gli strumenti già previsti dal cluster; altrimenti valutiamo un secret store/KMS integrato. Non occorre inviare segreti o credenziali.
+5. È previsto un endpoint SMTP aziendale raggiungibile dal cluster? Quali modalità TLS/autenticazione, mittente e policy di invio sono richiesti? Le credenziali verranno fornite solo tramite il canale sicuro concordato.
 
 ### Integrazioni
 
@@ -205,9 +215,9 @@ Non propongo ancora una libreria di autenticazione, un provider OIDC, uno schema
 
 ## 11. Prossimi passi proposti
 
-1. Confermare questo riepilogo delle decisioni Java/Quarkus, Angular, PostgreSQL e Kubernetes.
-2. Risolvere congiuntamente prima autenticazione/ruoli, modalità temporanea senza IdP, secret management e canale email; senza tali decisioni non introdurre token reali né reminder email.
-3. Concordare i dettagli di packaging e deploy Kubernetes e la disponibilità PostgreSQL per ambienti di sviluppo/test.
+1. Confermare il riepilogo di stack, due immagini, standard Kubernetes, PostgreSQL nel cluster, Liquibase proposto e SMTP aziendale.
+2. Scegliere un IdP e definire ruoli/provisioning; concordare il secret management disponibile nel cluster prima di usare token Jira o credenziali SMTP reali.
+3. Documentare i dettagli di packaging/deploy, migrazioni Liquibase e procedure PostgreSQL per ambienti di sviluppo/test.
 4. Decidere i punti ancora aperti di dominio e il perimetro del primo incremento Tutor.
 5. Aggiornare la specifica e redigere decisioni architetturali concise (API, moduli, identità, dati, sicurezza e deploy) sulla base delle scelte approvate.
 6. Iniziare il coding solo dopo l'approvazione congiunta dell'analisi e delle decisioni tecniche necessarie.
