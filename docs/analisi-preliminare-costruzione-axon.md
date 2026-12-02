@@ -1,6 +1,6 @@
 # Analisi preliminare per la costruzione di Axon
 
-**Stato:** analisi in corso. Stack, piattaforma, SMTP, Keycloak, domini e decisioni MVP sono stati indicati/approvati. OAuth GitLab legge `/api/v4/user` e i tag repository. Con scope `read_api` la richiesta di autorizzazione PKCE è riuscita; resta da completare lo scambio del codice usando il verifier per confermare PKCE end-to-end. Jira OAuth, accesso alle risorse e query JQL sono riusciti (`HTTP 200`, risultati presenti). Automazione del deployment Axon rinviata; prima fase con deployment manuali.
+**Stato:** analisi in corso. Stack, piattaforma, SMTP, Keycloak, domini e decisioni MVP sono stati indicati/approvati. OAuth GitLab legge `/api/v4/user` e i tag repository; PKCE con scope `read_api` è stato verificato con esito positivo end-to-end. Jira OAuth, accesso alle risorse e query JQL sono riusciti (`HTTP 200`, risultati presenti). Automazione del deployment Axon rinviata; prima fase con deployment manuali.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
@@ -214,17 +214,17 @@ Restano dettagli implementativi da definire durante l'architettura: client ID, r
 
 **Stato/proposta:**
 
-- **Foreground:** OAuth utente GitLab è registrabile dagli utenti, con scope read-only e redirect HTTPS. L'utente ha verificato che il token OAuth legge `/api/v4/user` e i tag dei repository. Un tentativo PKCE con più scope è stato respinto come scope invalido; riprovando con il solo `read_api`, la richiesta di autorizzazione è riuscita. Questo conferma che lo scope è valido e il challenge è stato accettato nella fase di autorizzazione, ma il supporto PKCE end-to-end va confermato scambiando il codice con il `code_verifier` al token endpoint. Il token delegato viene usato dal backend secondo i permessi personali. Preferire PKCE se lo scambio riesce; se non è supportato, usare Authorization Code lato backend confidential/BFF, senza client secret nel browser. Token personale read-only cifrato resta fallback; mai token in chat.
+- **Foreground:** OAuth utente GitLab è registrabile dagli utenti, con scope read-only e redirect HTTPS. L'utente ha verificato che il token OAuth legge `/api/v4/user` e i tag dei repository e che PKCE con scope `read_api` funziona end-to-end. Il token delegato sarà usato dal backend secondo i permessi personali; il flusso utente preferito è Authorization Code con PKCE S256. Non esporre client secret nel browser; token personale read-only cifrato resta fallback solo se OAuth non è applicabile.
 - **Background:** nessun token di servizio finché non ci sono job schedulati che richiedono accesso indipendente dall'utente. In tal caso, token project/group access dedicato read-only, con permessi minimi, scadenza e rotazione.
 - **Webhook:** usarlo per ricevere eventi tag-push e aggiornare/invalidare cache se GitLab può invocare l'endpoint HTTPS Axon. Segreto webhook distinto dal token API, progetto mittente verificato, payload validato, elaborazione idempotente e audit senza segreti.
 - **Limite webhook:** notifica eventi ma non sostituisce l'API. Serve API per lettura iniziale, refresh dopo eventi eventualmente persi e controllo autorevole quando viene salvato lo snapshot.
 
 **Come verificare il supporto OAuth (senza condividere segreti):**
 
-1. È confermato che gli utenti possono registrare OAuth app e che il token OAuth già ottenuto legge `/api/v4/user` e i tag. Con il solo scope `read_api`, la richiesta di autorizzazione PKCE è riuscita.
-2. Lo scope aggiuntivo che causava l'errore non è necessario per la prova corrente; scope dei PAT e scope delle OAuth app possono differire. Continua usando il singolo scope accettato `read_api`.
-3. Prendi il GitLab base URL dalla barra del browser; le URL OAuth/API assumono gli endpoint standard `/oauth/authorize`, `/oauth/token` e `/api/v4`. Ora completa lo scambio code/verifier descritto qui sotto. HTTP 200 al token endpoint dimostra il supporto PKCE end-to-end; il solo redirect di autorizzazione non basta.
-4. Verificare separatamente se la policy consente webhook di tag-push e se il servizio GitLab può raggiungere `https://axon.fmuiapps.com` in ingresso (DNS, firewall/allowlist, TLS). Il fatto che Axon raggiunga GitLab in uscita non garantisce il percorso inverso.
+1. È confermato che gli utenti possono registrare OAuth app e che il token OAuth legge `/api/v4/user` e i tag. PKCE end-to-end con il solo scope `read_api` ha dato esito positivo.
+2. La richiesta precedente con uno scope aggiuntivo aveva prodotto errore; per le chiamate API verificate è sufficiente lo scope `read_api`. Scope dei PAT e scope delle OAuth app possono differire.
+3. Il flusso standard usa `/oauth/authorize`, `/oauth/token` e `/api/v4`; la procedura PKCE resta documentata sotto solo come riferimento ripetibile.
+4. Resta da verificare se la policy consente webhook di tag-push e se il servizio GitLab può raggiungere `https://axon.fmuiapps.com` in ingresso (DNS, firewall/allowlist, TLS). Il fatto che Axon raggiunga GitLab in uscita non garantisce il percorso inverso.
 
 **Prova pratica guidata (da eseguire tu; non condividere client secret o access token):**
 
@@ -324,7 +324,7 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 
 ## 11. Prossimi passi proposti
 
-1. Completare lo scambio code/verifier della prova PKCE GitLab §10.2 (autorizzazione con `read_api` riuscita; test API utente/tag già riuscito); verificare ancora webhook tag-push e raggiungibilità GitLab→Axon.
+1. OAuth GitLab e PKCE S256 con scope `read_api` sono verificati; resta da valutare l'uso dei webhook tag-push e la raggiungibilità GitLab→Axon quando sarà deployato l'endpoint.
 2. La ricerca Jira OAuth/JQL è stata verificata con `HTTP 200` e risultati; non richiede ulteriori prove per questo caso.
 3. Definire i soli dettagli di dominio ancora aperti: campi descrittivi modificabili e ordine/promozioni ambienti, se necessario.
 4. Confermare se per i primi deploy manuali Axon userà Helm con un chart nel repository Axon; automazione CD rimandata.
