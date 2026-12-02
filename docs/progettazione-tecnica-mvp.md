@@ -38,13 +38,13 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 
 | Servizio candidato | Responsabilità candidata | Dati di cui potrebbe essere owner | Dipendenze da definire |
 |---|---|---|---|
-| `axon-catalog` | Macro-app, componenti, ambienti e chiamate di amministrazione membership a Keycloak | Macro-app, componenti, ambienti e configurazioni di catalogo | Emette eventi di modifica catalogo; richiede validazione JQL a `axon-integrations` con esito correlato. |
-| `axon-release` | Release, snapshot, confronto, promozioni e transizioni di stato | Release, snapshot, promozioni e audit correlato | Consuma eventi catalogo in un read model; richiede tag live a `axon-integrations`; il modello request/result asincrono va confermato. |
-| `axon-integrations` | Adapter GitLab/Jira/SMTP, token tecnici, query incident e reminder | Configurazioni/credenziali d'integrazione, esiti e consegne notifiche | Consuma richieste/eventi da catalogo e Release; interroga provider esterni e invia email. |
+| `axon-catalog` | Macro-app, componenti, ambienti e chiamate di amministrazione membership a Keycloak | Macro-app, componenti, ambienti e configurazioni di catalogo | Emette eventi di modifica catalogo; risponde in modo sincrono alle letture authoritative usate da `axon-release`; richiede validazione JQL interattiva a `axon-integrations`. |
+| `axon-release` | Release, snapshot, confronto, promozioni e transizioni di stato | Release, snapshot, promozioni e audit correlato | Legge in modo sincrono il catalogo corrente durante la creazione; riceve tag live da `axon-integrations`; pubblica eventi asincroni dopo commit. |
+| `axon-integrations` | Adapter GitLab/Jira/SMTP, token tecnici, query incident e reminder | Configurazioni/credenziali d'integrazione, esiti e consegne notifiche | Risponde sincronicamente a letture tag/JQL interattive; consuma eventi per processi durevoli e notifiche. |
 
 Questa ripartizione implica quattro immagini/deployment complessivi includendo Angular. Il taglio meno granulare `axon-core` (catalogo+Release) e `axon-integrations` resta un'alternativa non selezionata in questa fase: avrebbe tre immagini totali e meno contratti interni, ma non rispetta la direzione scelta dei tre servizi di dominio.
 
-**Decisioni raccolte:** uno schema PostgreSQL e un changelog Liquibase per ciascun servizio; comunicazione inter-servizio basata su eventi asincroni. Restano da progettare il trasporto degli eventi, gli identificativi/contratti, l'identità service-to-service, retry/idempotenza e i flussi di lettura che potrebbero richiedere una risposta immediata. Specificare inoltre come `axon-release` legge una vista coerente del catalogo senza transazione distribuita. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
+**Decisioni raccolte:** uno schema PostgreSQL e un changelog Liquibase per ciascun servizio; eventi asincroni per propagazione e processi durevoli; letture/validazioni interattive sincrone. In particolare `axon-release` legge il catalogo authoritative al momento della creazione e, se `axon-catalog` non risponde, non salva una Release parziale. Restano da progettare il trasporto degli eventi, identificativi/contratti, identità service-to-service, retry/idempotenza e la coerenza in caso di modifica concorrente del catalogo. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
 
 **Proposta per il contratto eventi:** envelope comune con `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `correlationId` e identificativo dell'aggregato; payload minimo e privo di segreti. Considerare outbox nel servizio produttore e deduplicazione/inbox nel consumatore per non perdere eventi e tollerare consegne duplicate. La garanzia effettiva, retention e trasporto restano da decidere. Non si assume un message broker specifico.
 
@@ -90,7 +90,125 @@ Qualunque opzione richiede contratti versionati, `eventId`, correlazione, retry 
 | **Ibrida** — sincrono per query/risposte interattive, eventi per modifiche e processi durevoli | Leggere componenti/ambienti; inviare richiesta per tag live o validazione JQL; propagare cambi catalogo, promozioni e reminder con eventi. | UI più immediata e minore gestione di workflow pendenti; i servizi devono essere raggiungibili per le query e occorrono API interne protette. |
 | **Tutto asincrono tra servizi** | Richieste tag/JQL e creazione Release avviate come comandi/eventi con esito correlato. | Maggiore disaccoppiamento e tolleranza alle indisponibilità temporanee, ma UI deve mostrare `in attesa`/esito; richiede correlazione, timeout di business, retry e workflow/saga. La Release non può diventare `PIANIFICATO` finché lo snapshot completo non è pronto. |
 
-**Decisione raccolta:** adottare il modello ibrido. Le query/validazioni interattive possono rispondere sincronicamente; modifiche durevoli, propagazione tra servizi e processi background usano eventi asincroni. La variante completamente asincrona resta non selezionata. Vanno ancora mappati i singoli flussi per verificare quali integrazioni richiedono risposta immediata e come distinguere errore esterno da risultato vuoto.
+**Decisione raccolta:** adottare il modello ibrido. Le query/validazioni interattive rispondono sincronicamente; modifiche durevoli, propagazione tra servizi e processi background usano eventi asincroni. In creazione Release, `axon-release` interroga sincronicamente il catalogo authoritative e non persiste una Release se il catalogo è indisponibile. La variante completamente asincrona non è selezionata. Restano da mappare timeout/retry e gli altri flussi sincroni, distinguendo errore esterno da risultato vuoto.
+
+### 3.4 Flussi end-to-end — proposta da rivedere
+
+I diagrammi fissano solo le decisioni già raccolte; contratto HTTP, versioni catalogo e nomi evento restano proposte.
+
+#### Creazione Release e snapshot completo
+
+```mermaid
+sequenceDiagram
+    actor Dev as Developer/Team Leader
+    participant UI as Angular
+    participant Cat as axon-catalog
+    participant Int as axon-integrations
+    participant Rel as axon-release
+    participant DB as Schema Release
+    participant Dispatcher as Outbox dispatcher
+    participant Bus as Broker (candidato RabbitMQ)
+
+    Dev->>UI: Avvia creazione Release
+    UI->>Cat: Leggi componenti e ambienti (sincrono)
+    Cat-->>UI: Catalogo corrente + revisione
+    UI->>Int: Leggi tag GitLab (sincrono)
+    alt GitLab disponibile
+        Int-->>UI: Tag live
+    else GitLab non disponibile
+        UI-->>Dev: Consenti inserimento manuale con fonte/audit
+    end
+    Dev->>UI: Seleziona SemVer, base, target e tag
+    UI->>Rel: Crea Release con snapshot completo e revisione catalogo
+    Rel->>Cat: Leggi composizione authoritative (sincrono)
+    Cat-->>Rel: Componenti/ambienti correnti + revisione
+    alt Catalogo disponibile e snapshot valido
+        Rel->>DB: Transazione: Release + snapshot completo + evento outbox
+        DB-->>Rel: Commit
+        Rel-->>UI: Release PIANIFICATO
+        Dispatcher->>DB: Legge eventi outbox non pubblicati
+        DB-->>Dispatcher: ReleaseCreated
+        Dispatcher-->>Bus: Pubblica evento asincrono
+    else Catalogo non disponibile o snapshot incoerente
+        Rel-->>UI: Errore esplicito; nessuna Release parziale
+    end
+```
+
+**Punto tecnico aperto:** definire cosa fare se la revisione del catalogo cambia tra la selezione UI e il salvataggio (es. risposta `409` e refresh) e come distinguere catalogo indisponibile da snapshot incompleto.
+
+**Letture integrazioni sincrone:** Angular richiede i tag live a `axon-integrations` mentre l'utente seleziona i componenti; la validazione JQL e la ricerca incident foreground restituiscono risposta immediata da Jira. Errori/timeout devono essere espliciti e non equivalere a liste vuote. Solo per tag GitLab è consentito il fallback manuale già approvato; le query Jira non hanno un fallback manuale di risultati.
+
+#### Membership e ruoli scoped
+
+```mermaid
+sequenceDiagram
+    actor Admin as AXON_ADMIN
+    participant UI as Angular
+    participant Cat as axon-catalog
+    participant KC as Keycloak Admin API
+    participant DB as Schema catalog (outbox)
+    participant Dispatcher as Outbox dispatcher
+    participant Bus as Broker (candidato RabbitMQ)
+
+    Admin->>UI: Assegna utente a macro-app e ruolo
+    UI->>Cat: Richiesta membership
+    Cat->>KC: Aggiorna gruppo scoped per macro-app/ruolo
+    KC-->>Cat: Esito
+    alt Aggiornamento Keycloak riuscito
+        Cat->>DB: Registra MembershipChanged in outbox
+        DB-->>Cat: Evento persistito
+        Cat-->>UI: Conferma
+        Dispatcher->>DB: Legge eventi non pubblicati
+        DB-->>Dispatcher: MembershipChanged
+        Dispatcher-->>Bus: Pubblica evento asincrono
+    else Aggiornamento Keycloak fallito
+        Cat-->>UI: Errore; nessun evento di conferma
+    end
+```
+
+Keycloak e outbox Axon non partecipano a una transazione atomica: va definito come recuperare il caso di arresto dopo l'aggiornamento Keycloak ma prima della persistenza dell'evento (retry idempotente o riconciliazione).
+
+Il token del membro riflette i nuovi gruppi al successivo rinnovo; durata e revoca effettiva devono essere definite.
+
+**Destinatari reminder — scelta aperta:** `axon-integrations` deve trovare tutti gli utenti associati alla macro-app. Opzioni da confrontare: leggere i membri del gruppo da Keycloak Admin API al momento dell'invio (meno dati duplicati, ma permesso di lettura utenti e dipendenza runtime) oppure mantenere una proiezione locale aggiornata da `MembershipChanged` (meno chiamate runtime, ma dati personali duplicati e necessità di recovery/reconciliation). In entrambi i casi va garantito l'invio a tutti gli utenti associati come richiesto.
+
+#### Eventi di dominio candidati
+
+| Produttore | Evento candidato | Consumatori/uso |
+|---|---|---|
+| `axon-catalog` | `MacroApplicationCreated`, `ComponentChanged`, `EnvironmentChanged`, `MembershipChanged` | Proiezioni e aggiornamenti dei servizi che dipendono dal catalogo; nessun segreto nei payload. |
+| `axon-release` | `ReleaseCreated`, `PromotionRecorded`, `ReleaseCompleted`, `ReleaseReopened` | Audit/proiezioni e processi downstream; l'evento si pubblica solo dopo il commit. |
+| `axon-integrations` | `JiraCredentialUpdated`, `ReminderDeliveryRequested`, `ReminderDeliveryCompleted` | Tracciamento reminder e aggiornamento dello stato di consegna; mai includere token o credenziali. |
+
+Nomi e schema sono proposte, non approvati; ogni evento deve avere ID e versione schema, correlazione, consumer idempotenti e policy di retry/recovery concordata.
+
+#### Reminder token Jira
+
+```mermaid
+sequenceDiagram
+    participant Job as axon-integrations scheduler
+    participant DB as Schema integrazioni
+    participant Members as Resolver membership (da scegliere)
+    participant SMTP as SMTP aziendale
+    participant API as axon-integrations API
+    participant UI as Angular
+
+    Job->>DB: Trova token tecnici in scadenza tra 7 giorni
+    loop Per ciascuna macro-app/scadenza
+        Job->>Members: Ottieni utenti associati
+        Members-->>Job: Subject e recapito necessario
+        Job->>DB: Registra consegne in-app/email idempotenti
+        Job->>SMTP: Invia email (TLS)
+        SMTP-->>Job: Esito invio
+        Job->>DB: Aggiorna esito senza salvare segreti
+    end
+    UI->>API: GET notifiche in-app
+    API->>DB: Legge notifiche del subject autenticato
+    DB-->>API: Notifiche
+    API-->>UI: Risposta
+```
+
+Il diagramma mostra il processo logico, non il meccanismo di membership: usare Keycloak Admin API o proiezione eventi è ancora la decisione T-14. L'email è inviata una sola volta nella data prevista e i retry non devono duplicare la notifica.
 
 ## 4. Modello dati proposto
 
@@ -106,7 +224,7 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 | `release_snapshot_item` | Una riga per ogni componente della macro-app e il tag selezionato; snapshot completo. Conservare anche la fonte del tag (`gitlab`/`manuale`), timestamp e autore dell'acquisizione/inserimento. |
 | `promotion` | Evento manuale Release–ambiente con autore e timestamp; vincolo univoco Release+ambiente. Nessuna evidenza o stato autonomo. |
 | `jira_macro_application_config` | Configurazione tecnica Jira per macro-app, inclusi token cifrato, scadenza e metadati non segreti. Il valore in chiaro non viene restituito dopo il salvataggio. |
-| `user_jira_oauth_credential` | Eventuali credenziali OAuth utente persistite, segregate per soggetto; cifrate applicativamente e accessibili solo al backend. Persistenza e durata dipendono dalla verifica del flusso 3LO. |
+| Credenziali OAuth utente (se persistite) | Eventuali credenziali Jira 3LO o GitLab associate al subject; segregate per provider/utente, cifrate applicativamente e accessibili solo al servizio integrazioni. Custodia backend, durata, refresh e revoca dipendono dalle decisioni specifiche dei due flussi. |
 | `audit_event` | Attore, macro-app, entità, operazione, timestamp e attributi non segreti necessari a ricostruire le modifiche. Non registrare token, header di autenticazione o payload sensibili. |
 | `notification_delivery` | Destinatario, tipo, riferimento alla scadenza, canale, timestamp ed esito; chiave di idempotenza contro invii duplicati. |
 | Outbox/inbox eventi (proposta) | Tabelle tecniche per persistere eventi in uscita e deduplicare quelli in ingresso; payload senza segreti. La tecnologia/trasporto e la retention sono da concordare. |
@@ -162,10 +280,10 @@ Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la dire
 
 ### 6.2 GitLab
 
-- Il frontend usa il flusso OAuth utente PKCE già verificato dall'utente; l'accesso API resta read-only.
-- Quarkus chiama GitLab da cluster, non dalla workstation locale.
+- OAuth utente PKCE e lettura tag sono stati verificati dall'utente; il runtime Quarkus chiama GitLab dal cluster, non dalla workstation locale.
 - In locale il client GitLab è sostituito da un adapter simulato.
 - Se GitLab non è configurato o raggiungibile, l'inserimento manuale dei tag è ammesso e l'origine è registrata e mostrata.
+- **Custodia del token delegato — da decidere:** valutare token passato dal client al backend per la singola operazione e mantenuto solo in memoria, oppure custodia server-side cifrata per utente nel servizio integrazioni. La scelta deve evitare token in local storage/log, rispettare i permessi utente e definire refresh/revoca.
 - Cache, TTL, gestione rate limit e webhook sono scelte implementative ancora da valutare; il webhook è opzionale e non sostituisce il recupero tramite API.
 
 ### 6.3 Jira
@@ -248,12 +366,15 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
 | T-11 | Trasporto eventi | Modello asincrono scelto; RabbitMQ primo candidato per la prova, Artemis alternativa; Kafka solo con esigenza specifica | Verificare connector/protocollo con Quarkus, persistenza/HA, DLQ e runbook con i sistemisti prima di approvare il broker. Definire outbox/inbox e recovery. |
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
+| T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente catalogo authoritative; schema/versione del catalogo è ancora da definire | Se il catalogo cambia tra lettura UI e commit Release, decidere se rifiutare con `409` e refresh oppure applicare una diversa strategia versionata; in ogni caso mai creare snapshot incompleto. |
+| T-14 | Destinatari reminder | Tutti gli utenti associati alla macro-app devono ricevere in-app/email | Scegliere lettura group members da Keycloak al momento dell'invio o proiezione locale via eventi; stabilire permessi API, dati personali, recovery e riconciliazione. |
+| T-15 | Custodia OAuth GitLab | OAuth PKCE e tag live verificati dall'utente; runtime integrazioni chiama GitLab dal cluster | Scegliere token per richiesta in memoria oppure persistenza cifrata per utente; definire refresh/revoca senza esporre token in browser storage o log. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07 e T-09–T-12;
+1. l'utente ha approvato o modificato le proposte T-01–T-07 e T-09–T-15;
 2. il gate T-08 Jira 3LO è superato o l'utente ha esplicitamente scelto il fallback API token per l'MVP;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
