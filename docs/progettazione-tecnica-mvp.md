@@ -176,7 +176,7 @@ sequenceDiagram
     end
 ```
 
-**Decisione raccolta per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key, applicare o verificare lo stato in Keycloak e aggiungere l'evento outbox soltanto quando lo stato desiderato è confermato. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. Restano da definire numero/intervallo dei retry, soglia per segnalare operazioni bloccate, retention e dettagli dello stato esposto alla UI.
+**Decisioni raccolte per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key, applicare o verificare lo stato in Keycloak e aggiungere l'evento outbox soltanto quando lo stato desiderato è confermato. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. I retry usano backoff esponenziale con limite configurato; esaurito il limite l'operazione resta pending e viene segnalata agli `AXON_ADMIN` per verifica e nuovo tentativo esplicito. Numeri/intervalli, retention e dettagli dello stato esposto alla UI restano da definire.
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione concordata è un access token breve con target 5–10 minuti. Durata esatta e rinnovo sono dettagli da confermare con i sistemisti.
 
@@ -401,7 +401,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-18 | Struttura gruppi ruolo | Decisione raccolta: gruppi distinti Developer/Team Leader per macro-app; ereditarietà dei permessi Team Leader calcolata da Axon | Concordare nomi/path e claim mapping con i sistemisti; verificare payload token e strategia di aggiornamento claim dopo modifiche membership. |
 | T-19 | Revoca membership e access token | Decisione raccolta: JWT senza lookup per richiesta; access token brevi, target 5–10 minuti | Confermare durata esatta, rinnovo/silent refresh e aggiornamento dei claim al rinnovo con i sistemisti; i token già emessi restano validi fino a scadenza. |
 | T-20 | Autenticazione service-to-service | Decisione raccolta: OAuth 2.0 client credentials, identità distinta per servizio e TLS; non inoltrare bearer token utente | Definire audience, scope/permessi, provisioning client e custodia/rotazione credenziali con i sistemisti; verificare autorizzazioni minime per API interne. |
-| T-21 | Recovery membership Keycloak | Decisione raccolta: operazione pending persistita, retry idempotente e riconciliazione; evento outbox solo dopo conferma dello stato desiderato; nessuna compensazione automatica | Definire backoff/limite retry, soglia di escalation, retention e stato/feedback UI per operazioni pendenti o bloccate. |
+| T-21 | Recovery membership Keycloak | Decisione raccolta: operazione pending persistita, retry idempotente con backoff esponenziale limitato; dopo il limite resta pending e viene segnalata ad `AXON_ADMIN`; evento outbox solo dopo conferma dello stato desiderato, nessuna compensazione automatica | Definire valori backoff/limite, retention e stato/feedback UI per operazioni pendenti o bloccate. |
 
 ## 11. Criterio di approvazione
 
