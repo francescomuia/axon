@@ -66,10 +66,20 @@ La scelta dell'host non stabilisce immagini base, porte, path di health, regole 
 
 | Opzione | Vantaggi | Costi/limiti | Considerazioni Axon |
 |---|---|---|---|
-| Broker aziendale già approvato | Pub/sub tra servizi, consumer indipendenti, supporto a retry e dead-letter secondo il servizio disponibile. | Dipendenza operativa, configurazione/permessi, osservabilità e gestione del broker; non è stato indicato un broker già disponibile. | Da preferire solo se i sistemisti confermano un broker aziendale supportato e adatto al namespace Axon. |
-| Trasporto basato su PostgreSQL | Riutilizza il PostgreSQL già previsto; outbox/inbox può garantire persistenza e deduplicazione. | Serve definire dispatcher o schema di trasporto condiviso; polling, retention e volume eventi aggiungono carico al DB e accoppiamento operativo. | Va verificato con i DBA; non è automaticamente “senza infrastruttura” solo perché usa PostgreSQL. |
+| Broker dedicato | Pub/sub tra servizi, consumer indipendenti, supporto a retry e dead-letter secondo il broker. | Nuovo workload stateful da installare/monitorare/aggiornare, con storage persistente, auth/TLS, backup e runbook a carico dei responsabili di piattaforma. | L'utente ha confermato che in azienda non è presente un broker e ha chiesto una shortlist; il broker richiede approvazione operativa dei sistemisti. |
+| Trasporto basato su PostgreSQL | Riutilizza il PostgreSQL già previsto; outbox/inbox può garantire persistenza e deduplicazione. | Serve definire dispatcher o schema di trasporto condiviso; polling, retention e volume eventi aggiungono carico al DB e accoppiamento operativo. | L'utente ha indicato di preferire un broker; l'opzione resta solo termine di confronto, non la direzione preferita. |
 
-Entrambe richiedono contratti versionati, `eventId`, correlazione, retry limitati, idempotenza del consumatore e gestione degli eventi non elaborabili. Non si assume consegna exactly-once.
+**Shortlist da valutare:**
+
+| Broker | Possibile adeguatezza | Limiti/validazioni necessarie |
+|---|---|---|
+| **Apache ActiveMQ Artemis** | Primo candidato per prova tecnica: broker di code/eventi con AMQP 1.0, adatto a volumi applicativi moderati; il protocollo AMQP 1.0 si allinea al connettore Quarkus da valutare. | Verificare compatibilità della versione del connettore Quarkus, persistenza/HA su Kubernetes, monitoraggio, backup e disponibilità del supporto operativo. |
+| **RabbitMQ** | Candidato diffuso per code e routing flessibile; adatto a comandi, richieste e notifiche asincrone. | Verificare connector Quarkus e protocollo/feature scelti, topologia affidabile, gestione code, DLQ, backup e supporto operativo. |
+| **Apache Kafka** | Utile se servono log durevoli, replay esteso, molti consumer indipendenti o grandi volumi. | Per il perimetro MVP appare più pesante del necessario; va scelto solo se esiste una motivazione di replay/streaming o una piattaforma già gestita. |
+
+**Raccomandazione da validare:** farei una prova di fattibilità con Artemis come prima opzione e RabbitMQ come alternativa; non introdurrei Kafka per Axon MVP senza un requisito concreto di streaming/replay. La scelta finale dipende dal supporto dei sistemisti e dalla compatibilità reale con la versione Quarkus scelta.
+
+Qualunque opzione richiede contratti versionati, `eventId`, correlazione, retry limitati, idempotenza del consumatore e gestione degli eventi non elaborabili. Non si assume consegna exactly-once.
 
 #### Semantica delle richieste
 
@@ -78,7 +88,7 @@ Entrambe richiedono contratti versionati, `eventId`, correlazione, retry limitat
 | **Ibrida** — sincrono per query/risposte interattive, eventi per modifiche e processi durevoli | Leggere componenti/ambienti; inviare richiesta per tag live o validazione JQL; propagare cambi catalogo, promozioni e reminder con eventi. | UI più immediata e minore gestione di workflow pendenti; i servizi devono essere raggiungibili per le query e occorrono API interne protette. |
 | **Tutto asincrono tra servizi** | Richieste tag/JQL e creazione Release avviate come comandi/eventi con esito correlato. | Maggiore disaccoppiamento e tolleranza alle indisponibilità temporanee, ma UI deve mostrare `in attesa`/esito; richiede correlazione, timeout di business, retry e workflow/saga. La Release non può diventare `PIANIFICATO` finché lo snapshot completo non è pronto. |
 
-Questa bozza non decide quale opzione adottare. La scelta deve essere coerente con la regola snapshot completo, con le query Jira/GitLab e con la latenza che si accetta nell'interfaccia.
+**Decisione raccolta:** adottare il modello ibrido. Le query/validazioni interattive possono rispondere sincronicamente; modifiche durevoli, propagazione tra servizi e processi background usano eventi asincroni. La variante completamente asincrona resta non selezionata. Vanno ancora mappati i singoli flussi per verificare quali integrazioni richiedono risposta immediata e come distinguere errore esterno da risultato vuoto.
 
 ## 4. Modello dati proposto
 
@@ -234,8 +244,8 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-08 | Jira 3LO | Verifica end-to-end prima dell'implementazione foreground | Eseguire e registrare l'esito; non presumere che la verifica Jira JQL precedente convalidi OAuth 3LO. |
 | T-09 | Errori integrazioni | Distinguere errore/indisponibilità da risultato vuoto; retry selettivi | Confermare comportamento UI e criteri di retry per ogni integrazione. |
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
-| T-11 | Trasporto eventi | Comunicazione inter-servizio asincrona selezionata; pattern outbox/inbox è proposto | Valutare outbox PostgreSQL con polling rispetto a un broker già approvato/disponibile; non introdurre un nuovo broker senza decisione. Definire retry, idempotenza e dead-letter/recovery. |
-| T-12 | Letture sincrone | Eventi asincroni per propagazione e operazioni cross-service; alcune interazioni UI potrebbero richiedere risposta immediata | Decidere quali query/validazioni devono essere sincrone (es. tag live e verifica componenti) e quali possono restituire stato `in attesa` tramite eventi. |
+| T-11 | Trasporto eventi | Modello asincrono scelto; proposta preliminare Artemis, RabbitMQ alternativa, Kafka solo con esigenza specifica | Confermare broker dopo verifica dei sistemisti, prova con Quarkus, requisiti di persistenza/HA e runbook. Valutare outbox/inbox e recovery. |
+| T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
 
 ## 11. Criterio di approvazione
 
