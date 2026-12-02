@@ -169,7 +169,7 @@ Collegare gli incident Jira ai componenti usando filtri JQL definiti nel catalog
 
 - **Foreground:** durante l'uso dell'applicazione, la query usa OAuth 2.0 3LO dell'utente attivo e rispetta i suoi permessi. Gli API token personali sono fallback soltanto se OAuth 3LO non fosse utilizzabile.
 - **Background:** la query usa il token tecnico associato alla macro-applicazione, fornito dagli amministratori Jira. Un utente autorizzato registra token e scadenza; il valore viene cifrato a livello applicativo e mascherato nella UI.
-- **Scadenza:** sette giorni prima della scadenza del token tecnico, tutti gli utenti della macro-applicazione ricevono un reminder in-app e via email.
+- **Scadenza:** sette giorni prima della scadenza del token tecnico, tutti gli utenti della macro-applicazione ricevono una notifica in-app; viene inviata anche via email a chi ha un indirizzo valido. Se l'email manca o non è valida, il mancato invio è registrato.
 
 ### Criteri di accettazione
 
@@ -179,8 +179,9 @@ Collegare gli incident Jira ai componenti usando filtri JQL definiti nel catalog
 - **D-04** — Le query background usano il token tecnico configurato per la macro-applicazione e possono accedere agli incident di tutti i suoi componenti.
 - **D-05** — Il token tecnico non viene restituito in chiaro dopo il salvataggio e non viene scritto nei log; eventuali token OAuth refresh/API token fallback persistiti sono cifrati a livello applicativo e non sono esposti nei log.
 - **D-06** — La data di scadenza del token tecnico è obbligatoria per attivare il reminder.
-- **D-07** — Tutti gli utenti associati alla macro-applicazione ricevono il reminder esattamente sette giorni prima della data di scadenza, sia in-app sia via email.
+- **D-07** — Tutti gli utenti associati ricevono la notifica in-app nella data a sette giorni dalla scadenza; viene inviata anche via email agli utenti con indirizzo valido. Se l'indirizzo manca/non è valido, la notifica in-app resta e l'errore email è auditato.
 - **D-08** — Sostituendo token o data di scadenza, il reminder pianificato viene aggiornato e non vengono inviate notifiche duplicate riferite alla vecchia scadenza.
+- **D-09** — Se Axon non riesce a risolvere l'elenco completo dei membri Keycloak, non invia notifiche parziali per quella macro-app; ritenta solo nella finestra della data prevista e, se non si risolve, registra il fallimento e richiede intervento.
 
 ## 7. Backlog MVP proposto
 

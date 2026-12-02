@@ -197,10 +197,15 @@ sequenceDiagram
     loop Per ciascuna macro-app/scadenza
         Job->>KC: Leggi membri del gruppo scoped (membership e ruolo)
         KC-->>Job: Subject e recapito necessario
-        Job->>DB: Registra consegne in-app/email idempotenti
-        Job->>SMTP: Invia email (TLS)
-        SMTP-->>Job: Esito invio
-        Job->>DB: Aggiorna esito senza salvare segreti
+        Job->>DB: Registra notifica in-app idempotente
+        alt Email valida presente
+            Job->>DB: Registra consegna email idempotente
+            Job->>SMTP: Invia email (TLS)
+            SMTP-->>Job: Esito invio
+            Job->>DB: Aggiorna esito senza salvare segreti
+        else Email assente/non valida
+            Job->>DB: Registra fallimento email; mantiene notifica in-app
+        end
     end
     UI->>API: GET notifiche in-app
     API->>DB: Legge notifiche del subject autenticato
@@ -208,7 +213,7 @@ sequenceDiagram
     API-->>UI: Risposta
 ```
 
-Il diagramma riflette la decisione di leggere i membri tramite Keycloak Admin API. Privilegi minimi, utenti senza recapito e comportamento se l'API è indisponibile restano da definire. L'email è inviata una sola volta nella data prevista e i retry non devono duplicare la notifica.
+Il diagramma riflette la lettura membri via Keycloak Admin API. Se la lista completa non è disponibile, il job ritenta solo nella finestra configurata della stessa data e non invia notifiche parziali per la macro-app; allo scadere registra il fallimento e richiede intervento. Se manca un'email valida, la notifica in-app viene comunque creata e il mancato invio email è auditato. Idempotenza e retry impediscono duplicati.
 
 ## 4. Modello dati proposto
 
@@ -313,7 +318,7 @@ Flussi approvati:
 
 ### 6.4 SMTP e reminder
 
-Quarkus invia l'email usando SMTP aziendale con TLS e autenticazione. Host, porta, modalità TLS e mittente sono configurazioni non segrete; credenziali solo in Kubernetes Secret tramite il canale concordato. Il job giornaliero seleziona le scadenze nella finestra a sette giorni e crea notifica in-app/email per tutti gli utenti associati.
+Quarkus invia l'email usando SMTP aziendale con TLS e autenticazione. Host, porta, modalità TLS e mittente sono configurazioni non segrete; credenziali solo in Kubernetes Secret tramite il canale concordato. Il job giornaliero seleziona le scadenze nella finestra a sette giorni e risolve i membri via Keycloak Admin API. Se manca un'email valida, l'utente riceve comunque la notifica in-app e il mancato invio email è auditato.
 
 **Proposta implementativa da approvare:** registrare prima la consegna prevista con chiave univoca (macro-app, scadenza, utente, canale), poi inviare; retry solo sugli errori transitori, mantenendo l'idempotenza. L'orario e il fuso sono configurabili per ambiente. Il meccanismo di coordinamento tra repliche va concordato prima di aumentare oltre la replica iniziale.
 
@@ -379,7 +384,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-11 | Trasporto eventi | Modello asincrono scelto; RabbitMQ primo candidato per la prova, Artemis alternativa; Kafka solo con esigenza specifica | Verificare connector/protocollo con Quarkus, persistenza/HA, DLQ e runbook con i sistemisti prima di approvare il broker. Definire outbox/inbox e recovery. |
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
 | T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente il catalogo authoritative; se la revisione cambia, rifiuta con `409` e la UI ricarica/conferma | Definire il formato della revisione catalogo e assicurare che errori di indisponibilità siano distinti da snapshot incompleto. |
-| T-14 | Destinatari reminder | Lettura membri gruppo Keycloak via Admin API, senza copia locale; retry solo nella finestra della data prevista e nessun invio parziale | Definire scope Admin API minimo e gestione di utenti senza email; al termine della finestra registrare fallimento e richiedere intervento. |
+| T-14 | Destinatari reminder | Lettura membri gruppo Keycloak via Admin API, senza copia locale; retry solo nella finestra della data prevista e nessun invio parziale. Email assente: in-app comunque, errore email auditato. | Definire scope Admin API minimo; al termine della finestra registrare fallimento di risoluzione e richiedere intervento. |
 | T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
 | T-16 | Gate GitLab callback | PKCE e lettura tag verificati dall'utente, ma non il callback/backend custody | Verificare client OAuth, redirect HTTPS, PKCE, necessità del client secret, refresh e revoca prima di implementare il flusso server-side. |
 

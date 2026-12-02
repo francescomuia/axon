@@ -109,7 +109,7 @@ Se l'integrazione GitLab non è configurata o non è raggiungibile, è consentit
 - Foreground: OAuth 2.0 3LO dell'utente attivo; le query rispettano i suoi permessi e Axon non custodisce API token personali se il flusso OAuth resta disponibile.
 - Background: token tecnico fornito dagli amministratori Jira e associato alla macro-applicazione.
 - Protezione: token tecnico e ogni eventuale token di refresh persistito sono cifrati applicativamente a riposo, mascherati e mai esposti nei log; uso limitato alle query e API necessarie.
-- Scadenza: un Developer o Team Leader associato registra la data del token tecnico; sette giorni prima Axon avvisa tutti gli utenti della macro-applicazione via in-app ed email.
+- Scadenza: un Developer o Team Leader associato registra la data del token tecnico; sette giorni prima Axon crea una notifica in-app per tutti gli utenti associati e invia email a chi ha un indirizzo valido. L'email mancante/non valida viene auditata.
 
 Da definire in progettazione: gestione errori/API indisponibili, rotazione/revoca e trattamento dei token refresh secondo la politica OAuth Atlassian.
 
@@ -120,7 +120,7 @@ Da definire in progettazione: gestione errori/API indisponibili, rotazione/revoc
 | GitLab | Leggere repository e tag; eventuali pipeline solo in una fase futura | OAuth utente PKCE per accesso foreground read-only, confermato dall'utente; inserimento manuale consentito quando l'integrazione non è disponibile, sempre marcato con provenienza/audit; rate limit da definire |
 | Jira Cloud | Validare JQL e leggere incident/campi richiesti | OAuth 2.0 3LO foreground; token tecnico per validazione JQL e background; endpoint, paginazione e gestione errori da dettagliare |
 | Identity/SSO | Autenticazione, ruoli e membership scoped | Keycloak dedicato, realm `axon`, OIDC Authorization Code + PKCE; gruppi per macro-app con ruoli `DEVELOPER`/`TEAM_LEADER` scoped e `AXON_ADMIN`; provisioning iniziale manuale |
-| Email | Reminder a tutti gli utenti macro-app | SMTP aziendale TLS/autenticato; reminder giornaliero, finestra configurabile, invio in-app/email una sola volta nella data a sette giorni dalla scadenza |
+| Email | Reminder agli utenti della macro-app con indirizzo valido; notifica in-app per tutti | SMTP aziendale TLS/autenticato; reminder giornaliero, finestra configurabile, una volta nella data a sette giorni dalla scadenza; errore email auditato se recapito assente/non valido |
 | Cifratura/secret store | Proteggere token e credenziali SMTP | Kubernetes Secret cifrati in etcd; token Jira persistiti in PostgreSQL cifrati a livello applicativo; RBAC e rotazione secondo procedure aziendali |
 
 Le integrazioni vanno isolate dietro interfacce/adattatori, in modo che logica Release e test di dominio non dipendano da chiamate live. Le simulazioni sono utili in sviluppo, ma devono essere chiaramente distinguibili dai dati verificati dai sistemi reali.
@@ -257,7 +257,7 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 - Quarkus invia email dal backend tramite SMTP aziendale; configurazione non segreta (host, porta, modalità TLS, mittente) in ConfigMap/Helm values non sensibili e credenziali in Kubernetes Secret. Mai in Angular, Git, log o immagini.
 - TLS obbligatorio con validazione del certificato. Preferenza per STARTTLS con verifica obbligatoria se è il profilo fornito dai sistemisti; se le impostazioni già in possesso prevedono TLS implicito, usare quello senza downgrade. Non disabilitare la verifica TLS per risolvere problemi di certificato.
 - Il mittente è un indirizzo approvato dai sistemisti; retry con backoff solo per errori transitori. Salvare audit di invio (destinatari, template/tipo, timestamp, esito) senza credenziali né token Jira.
-- Reminder: job giornaliero backend che individua i token tecnici in scadenza tra sette giorni; crea notifica in-app e invia email a tutti gli utenti associati alla macro-applicazione. Usare vincolo/idempotency key per evitare duplicati; con più repliche, esecuzione schedulata protetta da lock DB/outbox. La singola replica iniziale non cambia il requisito di idempotenza.
+- Reminder: job giornaliero backend che individua i token tecnici in scadenza tra sette giorni; crea notifica in-app per tutti gli utenti associati e invia email a quelli con indirizzo valido. Se manca un'email, mantiene l'in-app e registra il fallimento email. Usare vincolo/idempotency key per evitare duplicati; con più repliche, esecuzione schedulata protetta da lock DB/outbox. La singola replica iniziale non cambia il requisito di idempotenza.
 - La proposta è approvata: controllare ogni giorno a un orario configurato e inviare una sola notifica nella data di scadenza meno sette giorni, con fuso orario esplicito. L'orario e il fuso si configureranno per ambiente durante il deployment.
 - I destinatari si leggono dai gruppi Keycloak tramite Admin API, senza copia locale. Se non è possibile risolvere la lista completa di una macro-app, non si invia parzialmente: retry con backoff solo nella finestra di quella data; al termine si registra il fallimento e si richiede intervento.
 
