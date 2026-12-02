@@ -282,5 +282,6 @@ La dipendenza critica per l'MVP è definire un flusso di promozione manuale semp
 
 ## Documenti collegati
 
+- [Analisi architetturale e decisioni tecniche Axon](analisi-preliminare-costruzione-axon.md)
 - [Specificazione MVP: scenari d'uso e criteri di accettazione](specifica-mvp-scenari-criteri-accettazione.md)
 - [Inventario iniziale dei componenti Tutor](tutor-inventario-iniziale.md)
