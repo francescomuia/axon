@@ -44,7 +44,7 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 
 Questa ripartizione implica quattro immagini/deployment complessivi includendo Angular. Il taglio meno granulare `axon-core` (catalogo+Release) e `axon-integrations` resta un'alternativa non selezionata in questa fase: avrebbe tre immagini totali e meno contratti interni, ma non rispetta la direzione scelta dei tre servizi di dominio.
 
-**Decisioni raccolte:** uno schema PostgreSQL e un changelog Liquibase per ciascun servizio; eventi asincroni per propagazione e processi durevoli; letture/validazioni interattive sincrone. In particolare `axon-release` legge il catalogo authoritative al momento della creazione e, se `axon-catalog` non risponde, non salva una Release parziale. Restano da progettare il trasporto degli eventi, identificativi/contratti, identità service-to-service, retry/idempotenza e la coerenza in caso di modifica concorrente del catalogo. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
+**Decisioni raccolte:** uno schema PostgreSQL e un changelog Liquibase per ciascun servizio; eventi asincroni per propagazione e processi durevoli; letture/validazioni interattive sincrone; OAuth 2.0 client credentials per l'autenticazione service-to-service, con identità macchina distinta per servizio e TLS. In particolare `axon-release` legge il catalogo authoritative al momento della creazione e, se `axon-catalog` non risponde, non salva una Release parziale. Restano da progettare il trasporto degli eventi, identificativi/contratti, retry/idempotenza e la coerenza in caso di modifica concorrente del catalogo. Audience, scope/permessi, provisioning dei client e custodia delle credenziali tecniche OAuth devono essere concordati con i sistemisti; non inoltrare il bearer token dell'utente come autenticazione tra servizi. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
 
 **Proposta per il contratto eventi:** envelope comune con `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `correlationId` e identificativo dell'aggregato; payload minimo e privo di segreti. Considerare outbox nel servizio produttore e deduplicazione/inbox nel consumatore per non perdere eventi e tollerare consegne duplicate. La garanzia effettiva, retention e trasporto restano da decidere. Non si assume un message broker specifico.
 
@@ -372,7 +372,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 |---|---|---|---|
 | T-01 | Frontend/API routing | Host distinti confermati; path API per servizio e policy CORS ancora proposti | Confermare path (`/catalog`, `/releases`, `/integrations`), CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
 | T-02 | API | HTTP JSON REST; percorsi e DTO della §5 | Confermare convenzioni, versionamento, errori e API interne tra i tre servizi. |
-| T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati, API e identità service-to-service, coerenza snapshot/catalogo e flussi di lettura immediata. |
+| T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
 | T-06 | Token Jira | Token tecnici e refresh token cifrati lato applicazione in PostgreSQL; chiave via Kubernetes Secret | Confermare lifecycle/rotazione dopo la verifica Jira 3LO; scelta del formato/schema e versionamento chiavi in progettazione. |
@@ -389,12 +389,13 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-17 | Client Keycloak Admin API | Decisione raccolta: client separati; catalogo modifica gruppi, integrazioni legge membership/recapiti | Verificare con i sistemisti i privilegi minimi effettivamente supportati dalla configurazione Keycloak; mai concedere `realm-admin` per comodità. |
 | T-18 | Struttura gruppi ruolo | Decisione raccolta: gruppi distinti Developer/Team Leader per macro-app; ereditarietà dei permessi Team Leader calcolata da Axon | Concordare nomi/path e claim mapping con i sistemisti; verificare payload token e strategia di aggiornamento claim dopo modifiche membership. |
 | T-19 | Revoca membership e access token | Decisione raccolta: JWT senza lookup per richiesta; access token brevi, target 5–10 minuti | Confermare durata esatta, rinnovo/silent refresh e aggiornamento dei claim al rinnovo con i sistemisti; i token già emessi restano validi fino a scadenza. |
+| T-20 | Autenticazione service-to-service | Decisione raccolta: OAuth 2.0 client credentials, identità distinta per servizio e TLS; non inoltrare bearer token utente | Definire audience, scope/permessi, provisioning client e custodia/rotazione credenziali con i sistemisti; verificare autorizzazioni minime per API interne. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-19;
+1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-20;
 2. i gate T-08 Jira 3LO e T-16 callback GitLab backend sono superati, oppure è stata concordata un'alternativa per il rispettivo flusso;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
