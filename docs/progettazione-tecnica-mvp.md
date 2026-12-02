@@ -13,9 +13,9 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 ## 2. Vincoli tecnici già concordati
 
 - Backend Java/Quarkus, frontend Angular, database PostgreSQL.
-- Frontend e backend devono essere separati in immagini distinte. La bozza iniziale assumeva due immagini totali; l'utente ha chiesto di valutare più servizi backend, quindi il numero e la suddivisione delle immagini/deployment sono da riapprovare prima dell'implementazione. Deploy su Kubernetes nel namespace `tutor`.
+- Frontend e backend devono essere immagini distinte. Direzione raccolta dall'utente: tre servizi backend per dominio (catalogo, Release, integrazioni), quindi quattro immagini/deployment complessivi includendo il frontend. Confini, dati e comunicazione tra servizi vanno ancora progettati prima dell'implementazione. Deploy su Kubernetes nel namespace `tutor`.
 - Keycloak dedicato, realm `axon`, OIDC Authorization Code + PKCE per Angular; Quarkus valida i token e applica le autorizzazioni lato server.
-- Ruoli `DEVELOPER`, `TEAM_LEADER` e `AXON_ADMIN`. Il Team Leader include i permessi Developer; `AXON_ADMIN` gestisce utenti, configurazione e associazioni utente–macro-app, senza permessi Team Leader impliciti.
+- Ruoli applicativi `DEVELOPER`, `TEAM_LEADER` e `AXON_ADMIN`. Le associazioni e i ruoli Developer/Team Leader sono scoped per macro-app tramite gruppi Keycloak specifici; Team Leader include i permessi Developer nella stessa macro-app. `AXON_ADMIN` gestisce utenti, configurazione e gruppi da Axon, senza permessi Team Leader impliciti. Il mapping tecnico dei gruppi nei claim resta da definire.
 - Developer/Team Leader creano e gestiscono macro-app alle quali sono associati; chi crea una macro-app diventa automaticamente il primo membro. Solo Team Leader registra promozioni e completamento.
 - PostgreSQL è nello stesso cluster ed è gestito dai DBA. Liquibase viene eseguito da Quarkus all'avvio; i changeset devono essere compatibili con i rollout.
 - Le credenziali persistite in PostgreSQL sono cifrate applicativamente. La chiave di cifratura è separata dal DB e iniettata al workload tramite Kubernetes Secret cifrato in etcd. Nessun KMS/secret manager dedicato è previsto.
@@ -28,7 +28,7 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 
 ### 3.1 Componenti logici
 
-**Decisione raccolta:** l'utente vuole valutare più servizi backend. I seguenti sono confini logici, non ancora una mappa di servizi deployabili. La scelta del numero di servizi, immagini e deployment resta aperta; il precedente vincolo delle due immagini totali va rivalutato insieme alla suddivisione backend.
+**Direzione scelta per approfondimento:** tre servizi backend separati per domini funzionali, oltre al frontend. I nomi e i confini qui sotto sono candidati; proprietà dei dati, API interne, autenticazione tra servizi e consistenza devono ancora essere concordati prima di implementare.
 
 1. **API e sicurezza:** autenticazione OIDC, autorizzazione, validazione input e mapping richieste/risposte.
 2. **Dominio e casi d'uso:** regole macro-app, membership, componenti, ambienti, Release, snapshot e promozioni.
@@ -36,14 +36,15 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 4. **Integrazioni:** adapter Jira, GitLab e SMTP, separati dal dominio e sostituibili con mock nei test.
 5. **Notifiche e audit:** registrazione eventi e reminder idempotenti.
 
-L'utente preferisce valutare una suddivisione per domini funzionali. Due tagli concreti da confrontare, non ancora scelti:
+| Servizio candidato | Responsabilità candidata | Dati di cui potrebbe essere owner | Dipendenze da definire |
+|---|---|---|---|
+| `axon-catalog` | Macro-app, componenti, ambienti e chiamate di amministrazione membership a Keycloak | Macro-app, componenti, ambienti e configurazioni di catalogo | Valida JQL chiamando `axon-integrations`; membership/ruoli Keycloak; il creatore diventa primo membro. |
+| `axon-release` | Release, snapshot, confronto, promozioni e transizioni di stato | Release, snapshot, promozioni e audit correlato | Legge il catalogo da `axon-catalog`; legge tag live da `axon-integrations`; deve verificare completezza e coerenza dello snapshot. |
+| `axon-integrations` | Adapter GitLab/Jira/SMTP, token tecnici, query incident e reminder | Configurazioni/credenziali d'integrazione, esiti e consegne notifiche | Riceve richieste foreground da catalogo/Release; interroga provider esterni e invia email. |
 
-| Variante | Backend services | Responsabilità candidate | Impatto |
-|---|---:|---|---|
-| **A — core + integrazioni** | 2 | `axon-core`: macro-app, membership, componenti, ambienti, Release e promozioni. `axon-integrations`: adapter GitLab/Jira/SMTP e job reminder. | Tre immagini totali includendo Angular; meno chiamate tra servizi. Il core deve definire un contratto per invocare le integrazioni; persistenza/ownership dati da chiarire. |
-| **B — domini separati** | 3 | `axon-catalog`: macro-app, componenti, ambienti e membership. `axon-release`: Release, snapshot, promozioni e transizioni. `axon-integrations`: GitLab/Jira/SMTP e reminder. | Quattro immagini totali includendo Angular; confini più espliciti ma più API interne, coordinamento tra Catalogo/Release e più deploy da gestire. |
+Questa ripartizione implica quattro immagini/deployment complessivi includendo Angular. Il taglio meno granulare `axon-core` (catalogo+Release) e `axon-integrations` resta un'alternativa non selezionata in questa fase: avrebbe tre immagini totali e meno contratti interni, ma non rispetta la direzione scelta dei tre servizi di dominio.
 
-In entrambe le varianti resta da decidere se i servizi possiedono schemi/DB separati nello stesso cluster PostgreSQL o condividono uno schema. La condivisione semplifica il bootstrap ma crea accoppiamento; schemi distinti rendono più chiara la proprietà ma richiedono contratti e migrazioni coordinati. Nessun message broker è assunto in questa bozza.
+**Dati e comunicazione ancora da progettare:** valutare database/schema separati per servizio nello stesso cluster PostgreSQL rispetto a uno schema condiviso; definire API interne e identità service-to-service; specificare come la creazione snapshot legge una vista coerente del catalogo senza transazione distribuita. Se si usa un DB/schema condiviso, ogni tabella deve comunque avere un servizio owner e i servizi non devono modificare direttamente i dati posseduti da altri. Schemi distinti chiariscono la proprietà ma richiedono contratti e migrazioni coordinati; uno schema condiviso semplifica il bootstrap ma accoppia i servizi. I changeset Liquibase e l'ownership di ciascuna migrazione vanno definiti coerentemente. Nessun message broker è assunto in questa bozza. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
 
 Angular presenta i dati e guida i flussi, ma non è l'autorità per permessi o transizioni. Quarkus applica tutte le regole e registra autore e timestamp usando l'identità autenticata.
 
@@ -52,6 +53,8 @@ Angular presenta i dati e guida i flussi, ma non è l'autorità per permessi o t
 **Decisione raccolta:** frontend e API avranno host distinti: `https://axon.fmuiapps.com` e `https://api.axon.fmuiapps.com`; Keycloak resta su `https://auth.axon.fmuiapps.com`.
 
 Con origini browser distinte, il backend dovrà consentire CORS dall'origine Angular `https://axon.fmuiapps.com` e gli header/metodi necessari al bearer token OIDC. La policy precisa (preflight, header e uso/non uso di cookie) va concordata; niente wildcard in produzione. Nginx Ingress instrada ogni host verso i workload approvati.
+
+**Proposta di routing API:** un solo host `api.axon.fmuiapps.com`, con path separati per catalogo, Release e integrazioni instradati dall'Ingress ai rispettivi servizi (ad esempio `/catalog/*`, `/releases/*`, `/integrations/*`). Non è stato scelto un API gateway dedicato. Prefissi e riscritture restano da confermare.
 
 La scelta dell'host non stabilisce immagini base, porte, path di health, regole di rewrite o valori Helm: sono dettagli di deploy. I sistemisti dovranno predisporre DNS, TLS e Ingress anche per `api.axon.fmuiapps.com`.
 
@@ -62,7 +65,7 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 | Entità logica | Responsabilità e vincoli da rappresentare |
 |---|---|
 | `macro_application` | Identificativo e dati essenziali della macro-app; il creatore diventa primo membro. |
-| Membership utente–macro-app | Keycloak è la fonte scelta e i gruppi rappresentano la membership; `AXON_ADMIN` la gestisce dall'interfaccia Axon. Restano da definire la struttura dei gruppi, il modo di codificare `DEVELOPER`/`TEAM_LEADER` per macro-app e se serve una cache locale. |
+| Membership utente–macro-app | Keycloak è la fonte; gruppi specifici per macro-app rappresentano sia membership sia ruolo `DEVELOPER`/`TEAM_LEADER`. `AXON_ADMIN` li gestisce dall'interfaccia Axon. Restano da definire struttura/nomi dei gruppi, mapping nei claim e cache locale eventuale. |
 | `component` | Nome e repository GitLab, collegamento alla macro-app, JQL facoltativa; dipendenze/ownership fuori dallo scope Tutor. |
 | `environment` | Ambienti configurati manualmente per una singola macro-app; nessun ordine rigido implicito. |
 | `release` | Macro-app, SemVer univoca, base opzionale, target corrente, stato globale, note facoltative, autore e tempi di audit. La versione è immutabile; note/base/snapshot modificabili solo in `PIANIFICATO`. |
@@ -116,14 +119,11 @@ Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. 
 
 ### Modello dei ruoli scoped alle macro-app
 
-Keycloak groups è la fonte scelta per la membership; resta da stabilire come combinarla con i ruoli applicativi:
+**Decisione raccolta:** gruppi Keycloak per macro-app, con il ruolo incluso nello scope della membership. In termini concettuali, un utente può essere `DEVELOPER` per una macro-app e `TEAM_LEADER` per un'altra; Team Leader eredita i permessi Developer nella propria macro-app. Non è stata scelta la struttura tecnica precisa (gruppi distinti o gerarchici, nomi/path, claim group o role mapping).
 
-| Modello | Esempio concettuale | Effetto |
-|---|---|---|
-| Ruolo realm globale + gruppo per macro-app | Ruolo realm `TEAM_LEADER` più membership nel gruppo della macro-app | Semplice; ogni utente Team Leader ottiene i permessi da Team Leader in tutte le macro-app a cui appartiene. |
-| Gruppo per macro-app e per ruolo | Membership in un gruppo Developer o Team Leader specifico della macro-app | Permette ruoli diversi per macro-app; richiede claim/gruppi nel token e provisioning più articolati. |
+Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la direzione selezionata, perché renderebbe il livello Team Leader uguale in tutte le macro-app a cui l'utente appartiene.
 
-In entrambi i casi l'interfaccia Axon di `AXON_ADMIN` deve aggiornare Keycloak; il backend necessita di un client tecnico con privilegi minimi sui gruppi pertinenti. Va deciso se il ruolo globale `TEAM_LEADER` già approvato rappresenta l'eleggibilità generale e il gruppo la sua scope, o se lo scope del ruolo è codificato nel gruppo.
+`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon; il backend deve aggiornare i gruppi Keycloak con un client tecnico a privilegi minimi. Vanno progettati autorizzazioni Admin API, mapping nei token o lookup server-side, consistenza dopo revoca e gestione degli errori.
 
 ### 6.2 GitLab
 
@@ -201,10 +201,10 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 
 | ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
 |---|---|---|---|
-| T-01 | Frontend/API routing | Frontend `axon.fmuiapps.com`; API `api.axon.fmuiapps.com`; Keycloak `auth.axon.fmuiapps.com` | Host approvati; confermare la policy CORS e i dettagli d'Ingress/TLS in fase di deploy. |
-| T-02 | API | HTTP JSON REST; percorsi e DTO della §5 | Confermare convenzioni, versionamento e formato errori. |
-| T-03 | Struttura backend | L'utente preferisce una suddivisione per domini; varianti A e B sono confrontate in §3.1 | Scegliere confini, numero di servizi e immagini/deployment, proprietà dei dati e API interne; tenere conto delle due immagini concordate in origine. |
-| T-04 | Membership | Gruppi Keycloak come fonte; `AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon | Scegliere tra ruolo realm globale + membership per app e gruppi app-specifici per ruolo; definire claim, Admin API a privilegi minimi, lettura/cache e revoche. |
+| T-01 | Frontend/API routing | Host distinti confermati; path API per servizio e policy CORS ancora proposti | Confermare path (`/catalog`, `/releases`, `/integrations`), CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
+| T-02 | API | HTTP JSON REST; percorsi e DTO della §5 | Confermare convenzioni, versionamento, errori e API interne tra i tre servizi. |
+| T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular | Definire ownership dati, DB/schema, migrazioni Liquibase, API e autenticazione service-to-service, coerenza snapshot/catalogo. |
+| T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim o lookup, autorizzazioni Admin API a privilegi minimi, consistenza dopo revoca e gestione errori. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
 | T-06 | Token Jira | Token tecnici e refresh token cifrati lato applicazione in PostgreSQL; chiave via Kubernetes Secret | Confermare lifecycle/rotazione dopo la verifica Jira 3LO; scelta del formato/schema e versionamento chiavi in progettazione. |
 | T-07 | Reminder | Tabella consegne idempotenti e retry limitati | Confermare semantica di retry e coordinamento quando si introducono più repliche. |
