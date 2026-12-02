@@ -165,16 +165,17 @@ Il collaudo funzionale iniziale usa il manifest Tutor già documentato. La verif
 
 | Area | Decisione | Conseguenza per l'analisi |
 |---|---|---|
-| Backend | Java con Quarkus | Definire moduli applicativi, API e strategia di test in questo stack |
-| Frontend | Angular | Axon avrà un frontend SPA e un backend HTTP/API; concordare contratto API e autenticazione browser/API |
-| Database | PostgreSQL nello stesso cluster Kubernetes; gestione operativa a carico dei DBA | Axon definisce schema/connessioni e migrazioni; procedure infrastrutturali e operative sono responsabilità dei DBA |
-| Migrazioni DB | Liquibase con Quarkus, eseguito dall'applicazione all'avvio | Changeset scritti per supportare rollout; verificare il comportamento nei test di deploy multi-replica |
+| Backend | Tre servizi Java con Quarkus per catalogo, Release e integrazioni | Confini, API interne, ownership dati e strategie di test nella progettazione tecnica |
+| Frontend | Angular | Axon avrà un frontend SPA; host distinto per API e autenticazione OIDC da configurare |
+| Database | PostgreSQL nello stesso cluster Kubernetes; gestione operativa a carico dei DBA | Uno schema per servizio; procedure infrastrutturali e operative restano responsabilità dei DBA |
+| Migrazioni DB | Liquibase con Quarkus, changelog separato per servizio ed esecuzione all'avvio | Changeset compatibili con rollout; coordinare dipendenze fra schemi e servizi nei test di deploy |
+| Comunicazione inter-servizio | Eventi asincroni | Trasporto eventi, outbox/inbox, retry, idempotenza e letture sincrone da definire |
 | Deploy | Direzione approvata per l'approfondimento: un'immagine frontend più tre immagini backend per catalogo, Release e integrazioni (quattro totali); deployment e chart da definire | Nginx Ingress, TLS tramite ClusterIssuer, namespace `tutor`; `axon.fmuiapps.com`, `api.axon.fmuiapps.com` e `auth.axon.fmuiapps.com` |
 | Identity provider | Istanza Keycloak dedicata ad Axon; amministrazione a carico del team Axon | Integrare Angular e i servizi Quarkus via OIDC; gruppi scoped per macro-app, mapping claim e gestione Admin API da definire |
 | Email | SMTP aziendale raggiungibile dal cluster con TLS e autenticazione; impostazioni già disponibili all'utente | Fornire le configurazioni/credenziali ai workload solo tramite canale sicuro, mai nel repository o in chat |
 | Segreti Kubernetes | Kubernetes cifra i Secret in etcd | Applicare RBAC least-privilege e non esporre i valori; progettare separatamente la cifratura applicativa dei token Jira persistiti da Axon |
 
-La direzione tecnica concordata per l'approfondimento è Angular per la UI e tre servizi Quarkus per catalogo, Release e integrazioni, per un totale di quattro immagini. I confini dei dati e i deployment dei servizi restano da definire. CD pubblica le immagini nel registry e il cluster le scarica autenticandosi. Il deploy usa Nginx Ingress, TLS con ClusterIssuer e namespace `tutor`; i domini sono `axon.fmuiapps.com`, `api.axon.fmuiapps.com` e `auth.axon.fmuiapps.com`. PostgreSQL sarà nello stesso cluster e la gestione operativa è a carico dei DBA. Liquibase sarà eseguito dai servizi proprietari dei dati all'avvio; i changeset dovranno essere compatibili con rollout e ownership concordati.
+La direzione tecnica concordata è Angular per la UI e tre servizi Quarkus per catalogo, Release e integrazioni, per un totale di quattro immagini. È stato scelto uno schema PostgreSQL per servizio e un modello di comunicazione inter-servizio asincrono; ownership dettagliata, contratti/eventi, trasporto, retry e letture che richiedono risposta immediata restano da definire. CD pubblica le immagini nel registry e il cluster le scarica autenticandosi. Il deploy usa Nginx Ingress, TLS con ClusterIssuer e namespace `tutor`; i domini sono `axon.fmuiapps.com`, `api.axon.fmuiapps.com` e `auth.axon.fmuiapps.com`. PostgreSQL sarà nello stesso cluster e la gestione operativa è a carico dei DBA. Liquibase sarà eseguito dai servizi proprietari dei dati all'avvio; i changeset dovranno essere compatibili con rollout e ownership concordati.
 
 ### Analisi architetturale conseguente
 

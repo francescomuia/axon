@@ -17,7 +17,7 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 - Keycloak dedicato, realm `axon`, OIDC Authorization Code + PKCE per Angular; Quarkus valida i token e applica le autorizzazioni lato server.
 - Ruoli applicativi `DEVELOPER`, `TEAM_LEADER` e `AXON_ADMIN`. Le associazioni e i ruoli Developer/Team Leader sono scoped per macro-app tramite gruppi Keycloak specifici; Team Leader include i permessi Developer nella stessa macro-app. `AXON_ADMIN` gestisce utenti, configurazione e gruppi da Axon, senza permessi Team Leader impliciti. Il mapping tecnico dei gruppi nei claim resta da definire.
 - Developer/Team Leader creano e gestiscono macro-app alle quali sono associati; chi crea una macro-app diventa automaticamente il primo membro. Solo Team Leader registra promozioni e completamento.
-- PostgreSQL è nello stesso cluster ed è gestito dai DBA. Liquibase viene eseguito da Quarkus all'avvio; i changeset devono essere compatibili con i rollout.
+- PostgreSQL è nello stesso cluster ed è gestito dai DBA. Direzione scelta: schema PostgreSQL e changelog Liquibase separati per ciascun servizio; le migrazioni devono essere compatibili con i rollout.
 - Le credenziali persistite in PostgreSQL sono cifrate applicativamente. La chiave di cifratura è separata dal DB e iniettata al workload tramite Kubernetes Secret cifrato in etcd. Nessun KMS/secret manager dedicato è previsto.
 - Il primo deploy è manuale; l'automazione CD per Axon è rinviata. Non sono previsti pipeline o deploy avviati dal prodotto.
 - GitLab non è raggiungibile dalle workstation degli sviluppatori; il workload Axon nel cluster lo raggiunge. Gli utenti accedono a GitLab dal browser. In locale si usano adapter simulati; le verifiche live si eseguono dall'ambiente applicativo.
@@ -38,13 +38,15 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 
 | Servizio candidato | Responsabilità candidata | Dati di cui potrebbe essere owner | Dipendenze da definire |
 |---|---|---|---|
-| `axon-catalog` | Macro-app, componenti, ambienti e chiamate di amministrazione membership a Keycloak | Macro-app, componenti, ambienti e configurazioni di catalogo | Valida JQL chiamando `axon-integrations`; membership/ruoli Keycloak; il creatore diventa primo membro. |
-| `axon-release` | Release, snapshot, confronto, promozioni e transizioni di stato | Release, snapshot, promozioni e audit correlato | Legge il catalogo da `axon-catalog`; legge tag live da `axon-integrations`; deve verificare completezza e coerenza dello snapshot. |
-| `axon-integrations` | Adapter GitLab/Jira/SMTP, token tecnici, query incident e reminder | Configurazioni/credenziali d'integrazione, esiti e consegne notifiche | Riceve richieste foreground da catalogo/Release; interroga provider esterni e invia email. |
+| `axon-catalog` | Macro-app, componenti, ambienti e chiamate di amministrazione membership a Keycloak | Macro-app, componenti, ambienti e configurazioni di catalogo | Emette eventi di modifica catalogo; richiede validazione JQL a `axon-integrations` con esito correlato. |
+| `axon-release` | Release, snapshot, confronto, promozioni e transizioni di stato | Release, snapshot, promozioni e audit correlato | Consuma eventi catalogo in un read model; richiede tag live a `axon-integrations`; il modello request/result asincrono va confermato. |
+| `axon-integrations` | Adapter GitLab/Jira/SMTP, token tecnici, query incident e reminder | Configurazioni/credenziali d'integrazione, esiti e consegne notifiche | Consuma richieste/eventi da catalogo e Release; interroga provider esterni e invia email. |
 
 Questa ripartizione implica quattro immagini/deployment complessivi includendo Angular. Il taglio meno granulare `axon-core` (catalogo+Release) e `axon-integrations` resta un'alternativa non selezionata in questa fase: avrebbe tre immagini totali e meno contratti interni, ma non rispetta la direzione scelta dei tre servizi di dominio.
 
-**Dati e comunicazione ancora da progettare:** valutare database/schema separati per servizio nello stesso cluster PostgreSQL rispetto a uno schema condiviso; definire API interne e identità service-to-service; specificare come la creazione snapshot legge una vista coerente del catalogo senza transazione distribuita. Se si usa un DB/schema condiviso, ogni tabella deve comunque avere un servizio owner e i servizi non devono modificare direttamente i dati posseduti da altri. Schemi distinti chiariscono la proprietà ma richiedono contratti e migrazioni coordinati; uno schema condiviso semplifica il bootstrap ma accoppia i servizi. I changeset Liquibase e l'ownership di ciascuna migrazione vanno definiti coerentemente. Nessun message broker è assunto in questa bozza. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
+**Decisioni raccolte:** uno schema PostgreSQL e un changelog Liquibase per ciascun servizio; comunicazione inter-servizio basata su eventi asincroni. Restano da progettare il trasporto degli eventi, gli identificativi/contratti, l'identità service-to-service, retry/idempotenza e i flussi di lettura che potrebbero richiedere una risposta immediata. Specificare inoltre come `axon-release` legge una vista coerente del catalogo senza transazione distribuita. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
+
+**Proposta per il contratto eventi:** envelope comune con `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `correlationId` e identificativo dell'aggregato; payload minimo e privo di segreti. Considerare outbox nel servizio produttore e deduplicazione/inbox nel consumatore per non perdere eventi e tollerare consegne duplicate. La garanzia effettiva, retention e trasporto restano da decidere. Non si assume un message broker specifico.
 
 Angular presenta i dati e guida i flussi, ma non è l'autorità per permessi o transizioni. Quarkus applica tutte le regole e registra autore e timestamp usando l'identità autenticata.
 
@@ -75,34 +77,35 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 | `user_jira_oauth_credential` | Eventuali credenziali OAuth utente persistite, segregate per soggetto; cifrate applicativamente e accessibili solo al backend. Persistenza e durata dipendono dalla verifica del flusso 3LO. |
 | `audit_event` | Attore, macro-app, entità, operazione, timestamp e attributi non segreti necessari a ricostruire le modifiche. Non registrare token, header di autenticazione o payload sensibili. |
 | `notification_delivery` | Destinatario, tipo, riferimento alla scadenza, canale, timestamp ed esito; chiave di idempotenza contro invii duplicati. |
+| Outbox/inbox eventi (proposta) | Tabelle tecniche per persistere eventi in uscita e deduplicare quelli in ingresso; payload senza segreti. La tecnologia/trasporto e la retention sono da concordare. |
 
 ### 4.1 Vincoli transazionali da preservare
 
-- Creazione Release e snapshot devono avvenire atomicamente: nessuna Release `PIANIFICATO` con snapshot incompleto.
+- Creazione Release e snapshot devono avvenire atomicamente nello schema owner di `axon-release`: nessuna Release `PIANIFICATO` con snapshot incompleto. La fotografia dei componenti/tag ricevuta da `axon-catalog`/`axon-integrations` deve essere identificabile e coerente; la gestione di aggiornamenti concorrenti è da progettare.
 - SemVer univoca per macro-app; versione immutabile dopo la creazione.
 - Una sola promozione per ambiente per Release.
 - Passaggio a `IN CORSO` al primo avvio della promozione; completamento esplicito del Team Leader solo dopo la promozione al target corrente.
 - L'aggiunta di un target a una Release `COMPLETATO` la riporta a `IN CORSO`; non impone promozioni negli ambienti intermedi.
 - Modifica di base, snapshot e note consentita solo in `PIANIFICATO`, con audit.
-- La membership viene controllata sul server a ogni richiesta che opera su una macro-app.
+- Membership e ruolo scoped vengono controllati sul server a ogni richiesta che opera su una macro-app, usando i claim di gruppo Keycloak nel token; l'effetto delle revoche dipende da durata/refresh del token, da definire.
 
 L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle transazioni resta da concordare con i DBA e nella progettazione implementativa.
 
 ## 5. API applicativa — bozza
 
-**Proposta:** API HTTP JSON sotto `/api`, protetta da bearer token OIDC. I percorsi sono esempi per discutere il contratto; non sono ancora approvati.
+**Proposta:** API HTTP JSON sul host `api.axon.fmuiapps.com`, protetta da bearer token OIDC e instradata per prefisso al servizio owner (`/catalog`, `/releases`, `/integrations`). I percorsi sono esempi per discutere il contratto; non sono ancora approvati.
 
 | Area | Operazioni indicative |
 |---|---|
-| Sessione/utente | `GET /api/me`: identità, ruoli e macro-app associate, senza token esterni. |
-| Macro-app | `GET/POST /api/macro-applications`; `GET/PATCH /api/macro-applications/{id}`. Creazione consentita ai Developer/Team Leader abilitati e associa automaticamente il creatore. |
-| Membership | `AXON_ADMIN` assegna/revoca dall'interfaccia Axon; il backend aggiorna i gruppi Keycloak. Autorizzazioni Admin API, mapping dei ruoli nel token ed errori di sincronizzazione vanno definiti. |
-| Catalogo | CRUD essenziale di componenti e ambienti nel perimetro della macro-app; disattivazione componenti fuori MVP. |
-| GitLab | Lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
-| Release | Creazione, dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
-| Promozioni | Registrazione ambiente e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader. |
-| Jira | Gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
-| Notifiche | Consultazione notifiche in-app; nessuna API deve esporre credenziali SMTP o Jira. |
+| Sessione/utente | `GET /catalog/me`: identità, ruoli scoped e macro-app, senza token esterni. |
+| Macro-app | `GET/POST /catalog/macro-applications`; `GET/PATCH /catalog/macro-applications/{id}`. Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
+| Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; il servizio catalogo invia eventi asincroni per aggiornare gli altri servizi. |
+| Catalogo | CRUD essenziale sotto `/catalog/macro-applications/{id}/components` e `/environments`; disattivazione componenti fuori MVP. |
+| GitLab | Sotto `/integrations/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
+| Release | Sotto `/releases`: creazione, dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
+| Promozioni | `POST /releases/{id}/promotions` e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader scoped alla macro-app. |
+| Jira | Sotto `/integrations/jira`: gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
+| Notifiche | Consultazione notifiche in-app sotto `/integrations/notifications`; nessuna API deve esporre credenziali SMTP o Jira. |
 
 Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. Paginazione, convenzioni esatte dei DTO, versionamento API e schema degli errori sono decisioni ancora da approvare.
 
@@ -112,10 +115,10 @@ Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. 
 
 1. Angular avvia OIDC Authorization Code + PKCE verso Keycloak.
 2. Il browser presenta a Quarkus il token di accesso per le chiamate API.
-3. Quarkus valida issuer, audience, firma, scadenza e ruoli; poi verifica l'associazione alla macro-app richiesta tramite i gruppi Keycloak nel token o una lettura server-side autorizzata.
+3. Ogni servizio Quarkus valida issuer, audience, firma e scadenza, quindi usa i claim gruppo/ruolo scoped per verificare che l'utente sia autorizzato per la macro-app richiesta; non si prevede lookup Keycloak a ogni richiesta.
 4. Il backend usa l'identificativo stabile del soggetto Keycloak per l'audit e non accetta dal client l'identità dell'autore come dato autorevole.
 
-`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon; ciò richiede al backend di aggiornare i gruppi Keycloak con un client tecnico a privilegi minimi. Il client, le operazioni ammesse e la gestione degli errori/revoche devono essere concordati e provati. Il mapping dei gruppi/ruoli nei claim e i dettagli dei client/redirect URI restano configurazione tecnica Keycloak, senza cambiare i ruoli funzionali concordati.
+`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon; ciò richiede al backend di aggiornare i gruppi Keycloak con un client tecnico a privilegi minimi. Il client, le operazioni ammesse e la gestione degli errori devono essere concordati e provati. Poiché i servizi autorizzano usando i claim, le revoche diventano effettive quando il token aggiornato è presentato: durata massima del token e comportamento di invalidazione sono da definire. Il mapping dei gruppi/ruoli nei claim e i dettagli dei client/redirect URI restano configurazione tecnica Keycloak, senza cambiare i ruoli funzionali concordati.
 
 ### Modello dei ruoli scoped alle macro-app
 
@@ -170,7 +173,7 @@ Quarkus invia l'email usando SMTP aziendale con TLS e autenticazione. Host, port
 - **Dominio:** SemVer, unicità, completezza snapshot, confronto letterale dei tag, transizioni Release, immutabilità, target aggiuntivi, ruoli e membership.
 - **Persistenza:** migrazioni Liquibase da schema vuoto e da versione precedente; vincoli univoci; rollback solo dove previsto e concordato.
 - **API:** autorizzazione per ruolo e macro-app, validazioni, audit e assenza di segreti nelle risposte.
-- **Adapter:** test con mock per GitLab/Jira/SMTP, inclusi 401/403, timeout, rate limit e payload invalido.
+- **Adapter/eventi:** test con mock per GitLab/Jira/SMTP e trasporto eventi, inclusi 401/403, timeout, rate limit, payload invalido, duplicati, riordino e retry.
 - **Notifiche:** reminder sette giorni prima, destinatari corretti, deduplicazione, sostituzione scadenza e retry senza doppio invio.
 - **End-to-end:** casi della specifica MVP sul manifest Tutor, senza creare tag o modificare sistemi esterni.
 
@@ -203,20 +206,22 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 |---|---|---|---|
 | T-01 | Frontend/API routing | Host distinti confermati; path API per servizio e policy CORS ancora proposti | Confermare path (`/catalog`, `/releases`, `/integrations`), CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
 | T-02 | API | HTTP JSON REST; percorsi e DTO della §5 | Confermare convenzioni, versionamento, errori e API interne tra i tre servizi. |
-| T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular | Definire ownership dati, DB/schema, migrazioni Liquibase, API e autenticazione service-to-service, coerenza snapshot/catalogo. |
-| T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim o lookup, autorizzazioni Admin API a privilegi minimi, consistenza dopo revoca e gestione errori. |
+| T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati, API e identità service-to-service, coerenza snapshot/catalogo e flussi di lettura immediata. |
+| T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
 | T-06 | Token Jira | Token tecnici e refresh token cifrati lato applicazione in PostgreSQL; chiave via Kubernetes Secret | Confermare lifecycle/rotazione dopo la verifica Jira 3LO; scelta del formato/schema e versionamento chiavi in progettazione. |
 | T-07 | Reminder | Tabella consegne idempotenti e retry limitati | Confermare semantica di retry e coordinamento quando si introducono più repliche. |
 | T-08 | Jira 3LO | Verifica end-to-end prima dell'implementazione foreground | Eseguire e registrare l'esito; non presumere che la verifica Jira JQL precedente convalidi OAuth 3LO. |
 | T-09 | Errori integrazioni | Distinguere errore/indisponibilità da risultato vuoto; retry selettivi | Confermare comportamento UI e criteri di retry per ogni integrazione. |
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
+| T-11 | Trasporto eventi | Comunicazione inter-servizio asincrona selezionata; pattern outbox/inbox è proposto | Valutare outbox PostgreSQL con polling rispetto a un broker già approvato/disponibile; non introdurre un nuovo broker senza decisione. Definire retry, idempotenza e dead-letter/recovery. |
+| T-12 | Letture sincrone | Eventi asincroni per propagazione e operazioni cross-service; alcune interazioni UI potrebbero richiedere risposta immediata | Decidere quali query/validazioni devono essere sincrone (es. tag live e verifica componenti) e quali possono restituire stato `in attesa` tramite eventi. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07 e T-09–T-10;
+1. l'utente ha approvato o modificato le proposte T-01–T-07 e T-09–T-12;
 2. il gate T-08 Jira 3LO è superato o l'utente ha esplicitamente scelto il fallback API token per l'MVP;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
