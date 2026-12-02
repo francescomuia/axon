@@ -168,11 +168,11 @@ sequenceDiagram
     end
 ```
 
-Keycloak e outbox Axon non partecipano a una transazione atomica: va definito come recuperare il caso di arresto dopo l'aggiornamento Keycloak ma prima della persistenza dell'evento (retry idempotente o riconciliazione).
+Keycloak e outbox Axon non partecipano a una transazione atomica: resta da concordare come recuperare un arresto dopo l'aggiornamento Keycloak ma prima della persistenza dell'evento (retry idempotente e/o riconciliazione).
 
-Il token del membro riflette i nuovi gruppi al successivo rinnovo; durata e revoca effettiva devono essere definite.
+Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione concordata è un access token breve con target 5–10 minuti. Durata esatta e rinnovo sono dettagli da confermare con i sistemisti.
 
-**Decisione raccolta:** `axon-integrations` legge i membri del gruppo Keycloak tramite Admin API al momento dell'invio, senza proiezione locale di dati personali. Se la lettura è incompleta o Keycloak è indisponibile, per quella macro-app non si invia a una lista parziale: si ritenta con backoff soltanto nella finestra configurata di quella data. Le altre macro-app possono proseguire. Se non si risolve entro la finestra, si registra il fallimento e si richiede intervento; destinatari email mancanti restano da gestire.
+**Decisioni raccolte:** `axon-integrations` legge i membri del gruppo Keycloak tramite Admin API al momento dell'invio, senza proiezione locale di dati personali. Se la lettura è incompleta o Keycloak è indisponibile, per quella macro-app non si invia a una lista parziale: si ritenta con backoff soltanto nella finestra configurata di quella data. Le altre macro-app possono proseguire. Se non si risolve entro la finestra, si registra il fallimento e si richiede intervento. Se manca un'email valida, l'utente riceve la notifica in-app e il mancato invio email è auditato.
 
 #### Eventi di dominio candidati
 
