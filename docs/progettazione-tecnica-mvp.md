@@ -274,7 +274,7 @@ Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. 
 3. Ogni servizio Quarkus valida issuer, audience, firma e scadenza, quindi usa i claim gruppo/ruolo scoped per verificare che l'utente sia autorizzato per la macro-app richiesta; non si prevede lookup Keycloak a ogni richiesta.
 4. Il backend usa l'identificativo stabile del soggetto Keycloak per l'audit e non accetta dal client l'identità dell'autore come dato autorevole.
 
-`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon. **Decisione raccolta:** usare client tecnici separati: `axon-catalog` gestisce i gruppi app-scoped; `axon-integrations` legge membership e recapiti per i reminder. I privilegi effettivi vanno verificati con i sistemisti sulla versione/configurazione Keycloak, limitandoli alle sole operazioni necessarie; non concedere `realm-admin` per comodità. La separazione riduce il blast radius rispetto a un client condiviso. Poiché i servizi autorizzano usando i claim, le revoche diventano effettive quando il token aggiornato è presentato: durata massima del token e comportamento di invalidazione sono da definire. Il mapping dei gruppi/ruoli nei claim e i dettagli dei client/redirect URI restano configurazione tecnica Keycloak, senza cambiare i ruoli funzionali concordati.
+`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon. **Decisione raccolta:** usare client tecnici separati: `axon-catalog` gestisce i gruppi app-scoped; `axon-integrations` legge membership e recapiti per i reminder. I privilegi effettivi vanno verificati con i sistemisti sulla versione/configurazione Keycloak, limitandoli alle sole operazioni necessarie; non concedere `realm-admin` per comodità. La separazione riduce il blast radius rispetto a un client condiviso. **Decisione raccolta:** non fare lookup Keycloak a ogni richiesta; usare access token di breve durata, con target iniziale 5–10 minuti. Dopo modifica/revoca membership, i nuovi token devono riflettere i claim aggiornati; i token già emessi possono mantenere i permessi fino alla scadenza. Durata esatta, rinnovo/silent refresh e aggiornamento dei claim vanno verificati e configurati con i sistemisti. Il mapping dei gruppi/ruoli nei claim e i dettagli dei client/redirect URI restano configurazione tecnica Keycloak, senza cambiare i ruoli funzionali concordati.
 
 ### Modello dei ruoli scoped alle macro-app
 
@@ -388,12 +388,13 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-16 | Gate GitLab callback | Direzione server-side approvata; PKCE e lettura tag verificati, non il callback/backend custody | Verificare client OAuth, redirect HTTPS, PKCE, necessità del client secret, refresh e revoca prima di implementare il flusso server-side. |
 | T-17 | Client Keycloak Admin API | Decisione raccolta: client separati; catalogo modifica gruppi, integrazioni legge membership/recapiti | Verificare con i sistemisti i privilegi minimi effettivamente supportati dalla configurazione Keycloak; mai concedere `realm-admin` per comodità. |
 | T-18 | Struttura gruppi ruolo | Decisione raccolta: gruppi distinti Developer/Team Leader per macro-app; ereditarietà dei permessi Team Leader calcolata da Axon | Concordare nomi/path e claim mapping con i sistemisti; verificare payload token e strategia di aggiornamento claim dopo modifiche membership. |
+| T-19 | Revoca membership e access token | Decisione raccolta: JWT senza lookup per richiesta; access token brevi, target 5–10 minuti | Confermare durata esatta, rinnovo/silent refresh e aggiornamento dei claim al rinnovo con i sistemisti; i token già emessi restano validi fino a scadenza. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-18;
+1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-19;
 2. i gate T-08 Jira 3LO e T-16 callback GitLab backend sono superati, oppure è stata concordata un'alternativa per il rispettivo flusso;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
