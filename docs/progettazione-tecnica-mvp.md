@@ -170,7 +170,7 @@ Keycloak e outbox Axon non partecipano a una transazione atomica: va definito co
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo; durata e revoca effettiva devono essere definite.
 
-**Decisione raccolta:** `axon-integrations` legge i membri del gruppo Keycloak tramite Admin API al momento dell'invio, senza proiezione locale di dati personali. Restano da definire il privilegio minimo per leggere i membri e gli indirizzi email, la gestione di utenti senza email e il comportamento se Keycloak è indisponibile al job; non inviare reminder parziali senza registrare l'esito.
+**Decisione raccolta:** `axon-integrations` legge i membri del gruppo Keycloak tramite Admin API al momento dell'invio, senza proiezione locale di dati personali. Se la lettura è incompleta o Keycloak è indisponibile, per quella macro-app non si invia a una lista parziale: si ritenta con backoff soltanto nella finestra configurata di quella data. Le altre macro-app possono proseguire. Se non si risolve entro la finestra, si registra il fallimento e si richiede intervento; destinatari email mancanti restano da gestire.
 
 #### Eventi di dominio candidati
 
@@ -296,7 +296,7 @@ Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la dire
 4. Il servizio cifra e salva token, scope e scadenza associandoli al subject Keycloak; poi reindirizza Angular a una pagina di esito priva di token.
 5. Le richieste successive usano il token dal backend; refresh, revoca/disconnessione e cancellazione delle credenziali vanno implementati e auditati senza loggare valori segreti.
 
-Il flusso PKCE e la lettura live sono stati verificati dall'utente, ma non questo schema di callback/custodia backend. Prima di implementare, verificare il supporto del client OAuth GitLab configurato per callback backend, PKCE, eventuale client secret, refresh e revoca. In locale usare adapter simulati; cache/TTL/rate limit e webhook restano scelte implementative, con webhook opzionale.
+**Flusso backend approvato come direzione, subordinato al gate T-16:** `axon-integrations` avvia OAuth, conserva temporaneamente `state`/PKCE verifier, riceve il callback su `api.axon.fmuiapps.com`, scambia il code e cifra il token in PostgreSQL; poi riporta l'utente alla UI senza token. Il flusso PKCE e la lettura live sono stati verificati dall'utente, ma non questo schema di callback/custodia backend. Prima di implementare, verificare il supporto del client OAuth GitLab configurato per callback backend, PKCE, eventuale client secret, refresh e revoca. In locale usare adapter simulati; cache/TTL/rate limit e webhook restano scelte implementative, con webhook opzionale.
 
 ### 6.3 Jira
 
@@ -379,7 +379,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-11 | Trasporto eventi | Modello asincrono scelto; RabbitMQ primo candidato per la prova, Artemis alternativa; Kafka solo con esigenza specifica | Verificare connector/protocollo con Quarkus, persistenza/HA, DLQ e runbook con i sistemisti prima di approvare il broker. Definire outbox/inbox e recovery. |
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
 | T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente il catalogo authoritative; se la revisione cambia, rifiuta con `409` e la UI ricarica/conferma | Definire il formato della revisione catalogo e assicurare che errori di indisponibilità siano distinti da snapshot incompleto. |
-| T-14 | Destinatari reminder | Lettura membri gruppo Keycloak via Admin API al momento dell'invio, senza copia locale | Definire scope Admin API minimo, gestione utenti senza email e comportamento/retry se Keycloak è indisponibile, mantenendo idempotenza e destinatari completi. |
+| T-14 | Destinatari reminder | Lettura membri gruppo Keycloak via Admin API, senza copia locale; retry solo nella finestra della data prevista e nessun invio parziale | Definire scope Admin API minimo e gestione di utenti senza email; al termine della finestra registrare fallimento e richiedere intervento. |
 | T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
 | T-16 | Gate GitLab callback | PKCE e lettura tag verificati dall'utente, ma non il callback/backend custody | Verificare client OAuth, redirect HTTPS, PKCE, necessità del client secret, refresh e revoca prima di implementare il flusso server-side. |
 

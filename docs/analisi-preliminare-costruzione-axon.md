@@ -259,6 +259,7 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 - Il mittente è un indirizzo approvato dai sistemisti; retry con backoff solo per errori transitori. Salvare audit di invio (destinatari, template/tipo, timestamp, esito) senza credenziali né token Jira.
 - Reminder: job giornaliero backend che individua i token tecnici in scadenza tra sette giorni; crea notifica in-app e invia email a tutti gli utenti associati alla macro-applicazione. Usare vincolo/idempotency key per evitare duplicati; con più repliche, esecuzione schedulata protetta da lock DB/outbox. La singola replica iniziale non cambia il requisito di idempotenza.
 - La proposta è approvata: controllare ogni giorno a un orario configurato e inviare una sola notifica nella data di scadenza meno sette giorni, con fuso orario esplicito. L'orario e il fuso si configureranno per ambiente durante il deployment.
+- I destinatari si leggono dai gruppi Keycloak tramite Admin API, senza copia locale. Se non è possibile risolvere la lista completa di una macro-app, non si invia parzialmente: retry con backoff solo nella finestra di quella data; al termine si registra il fallimento e si richiede intervento.
 
 ## 11. Decisioni funzionali concordate e rinvii tecnici
 
