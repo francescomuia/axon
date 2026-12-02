@@ -148,27 +148,35 @@ sequenceDiagram
     participant UI as Angular
     participant Cat as axon-catalog
     participant KC as Keycloak Admin API
-    participant DB as Schema catalog (outbox)
+    participant DB as Schema catalog (operazioni/outbox)
+    participant Reconciler as Membership reconciler
     participant Dispatcher as Outbox dispatcher
     participant Bus as Broker (candidato RabbitMQ)
 
     Admin->>UI: Assegna utente a macro-app e ruolo
     UI->>Cat: Richiesta membership
-    Cat->>KC: Aggiorna gruppo scoped per macro-app/ruolo
+    Cat->>DB: Registra operazione pending con stato desiderato e idempotency key
+    DB-->>Cat: Pending persistito
+    Cat->>KC: Applica stato desiderato sul gruppo scoped
     KC-->>Cat: Esito
-    alt Aggiornamento Keycloak riuscito
-        Cat->>DB: Registra MembershipChanged in outbox
-        DB-->>Cat: Evento persistito
+    alt Stato desiderato verificato in Keycloak
+        Cat->>DB: Completa operazione + MembershipChanged in outbox atomici
+        DB-->>Cat: Commit
         Cat-->>UI: Conferma
         Dispatcher->>DB: Legge eventi non pubblicati
         DB-->>Dispatcher: MembershipChanged
         Dispatcher-->>Bus: Pubblica evento asincrono
-    else Aggiornamento Keycloak fallito
-        Cat-->>UI: Errore; nessun evento di conferma
+    else Errore transitorio o stato incerto
+        Cat->>DB: Mantiene pending e registra prossimo retry
+        Cat-->>UI: Operazione non ancora completata
+        Reconciler->>DB: Recupera operazioni pending
+        Reconciler->>KC: Rilegge/verifica e ripete idempotentemente stato desiderato
+        KC-->>Reconciler: Stato verificato o ancora non disponibile
+        Reconciler->>DB: Al successo completa + aggiunge evento outbox
     end
 ```
 
-Keycloak e outbox Axon non partecipano a una transazione atomica: resta da concordare come recuperare un arresto dopo l'aggiornamento Keycloak ma prima della persistenza dell'evento (retry idempotente e/o riconciliazione).
+**Decisione raccolta per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key, applicare o verificare lo stato in Keycloak e aggiungere l'evento outbox soltanto quando lo stato desiderato è confermato. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. Restano da definire numero/intervallo dei retry, soglia per segnalare operazioni bloccate, retention e dettagli dello stato esposto alla UI.
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione concordata è un access token breve con target 5–10 minuti. Durata esatta e rinnovo sono dettagli da confermare con i sistemisti.
 
@@ -225,6 +233,7 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 |---|---|
 | `macro_application` | Identificativo e dati essenziali della macro-app; il creatore diventa primo membro. |
 | Membership utente–macro-app | Keycloak è la fonte; gruppi distinti per ruolo sotto ciascuna macro-app rappresentano membership `DEVELOPER` o `TEAM_LEADER`. `AXON_ADMIN` li gestisce dall'interfaccia Axon. Restano da definire nomi/path, mapping nei claim e cache locale eventuale. |
+| `keycloak_membership_operation` (candidato) | Registro operativo in `axon-catalog` delle richieste pending, stato desiderato, idempotency key, tentativi e ultimo errore non sensibile. Serve retry/reconciliation; non è una proiezione locale della membership authoritative. |
 | `component` | Nome e repository GitLab, collegamento alla macro-app, JQL facoltativa; dipendenze/ownership fuori dallo scope Tutor. |
 | `environment` | Ambienti configurati manualmente per una singola macro-app; nessun ordine rigido implicito. |
 | `release` | Macro-app, SemVer univoca, base opzionale, target corrente, stato globale, note facoltative, autore e tempi di audit. La versione è immutabile; note/base/snapshot modificabili solo in `PIANIFICATO`. |
@@ -392,12 +401,13 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-18 | Struttura gruppi ruolo | Decisione raccolta: gruppi distinti Developer/Team Leader per macro-app; ereditarietà dei permessi Team Leader calcolata da Axon | Concordare nomi/path e claim mapping con i sistemisti; verificare payload token e strategia di aggiornamento claim dopo modifiche membership. |
 | T-19 | Revoca membership e access token | Decisione raccolta: JWT senza lookup per richiesta; access token brevi, target 5–10 minuti | Confermare durata esatta, rinnovo/silent refresh e aggiornamento dei claim al rinnovo con i sistemisti; i token già emessi restano validi fino a scadenza. |
 | T-20 | Autenticazione service-to-service | Decisione raccolta: OAuth 2.0 client credentials, identità distinta per servizio e TLS; non inoltrare bearer token utente | Definire audience, scope/permessi, provisioning client e custodia/rotazione credenziali con i sistemisti; verificare autorizzazioni minime per API interne. |
+| T-21 | Recovery membership Keycloak | Decisione raccolta: operazione pending persistita, retry idempotente e riconciliazione; evento outbox solo dopo conferma dello stato desiderato; nessuna compensazione automatica | Definire backoff/limite retry, soglia di escalation, retention e stato/feedback UI per operazioni pendenti o bloccate. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-20;
+1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-21;
 2. i gate T-08 Jira 3LO e T-16 callback GitLab backend sono superati, oppure è stata concordata un'alternativa per il rispettivo flusso;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
