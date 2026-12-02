@@ -60,6 +60,26 @@ Con origini browser distinte, il backend dovrà consentire CORS dall'origine Ang
 
 La scelta dell'host non stabilisce immagini base, porte, path di health, regole di rewrite o valori Helm: sono dettagli di deploy. I sistemisti dovranno predisporre DNS, TLS e Ingress anche per `api.axon.fmuiapps.com`.
 
+### 3.3 Eventi e flussi che richiedono risposta immediata — confronto
+
+#### Trasporto degli eventi
+
+| Opzione | Vantaggi | Costi/limiti | Considerazioni Axon |
+|---|---|---|---|
+| Broker aziendale già approvato | Pub/sub tra servizi, consumer indipendenti, supporto a retry e dead-letter secondo il servizio disponibile. | Dipendenza operativa, configurazione/permessi, osservabilità e gestione del broker; non è stato indicato un broker già disponibile. | Da preferire solo se i sistemisti confermano un broker aziendale supportato e adatto al namespace Axon. |
+| Trasporto basato su PostgreSQL | Riutilizza il PostgreSQL già previsto; outbox/inbox può garantire persistenza e deduplicazione. | Serve definire dispatcher o schema di trasporto condiviso; polling, retention e volume eventi aggiungono carico al DB e accoppiamento operativo. | Va verificato con i DBA; non è automaticamente “senza infrastruttura” solo perché usa PostgreSQL. |
+
+Entrambe richiedono contratti versionati, `eventId`, correlazione, retry limitati, idempotenza del consumatore e gestione degli eventi non elaborabili. Non si assume consegna exactly-once.
+
+#### Semantica delle richieste
+
+| Opzione | Esempi | Effetto sul prodotto e sui servizi |
+|---|---|---|
+| **Ibrida** — sincrono per query/risposte interattive, eventi per modifiche e processi durevoli | Leggere componenti/ambienti; inviare richiesta per tag live o validazione JQL; propagare cambi catalogo, promozioni e reminder con eventi. | UI più immediata e minore gestione di workflow pendenti; i servizi devono essere raggiungibili per le query e occorrono API interne protette. |
+| **Tutto asincrono tra servizi** | Richieste tag/JQL e creazione Release avviate come comandi/eventi con esito correlato. | Maggiore disaccoppiamento e tolleranza alle indisponibilità temporanee, ma UI deve mostrare `in attesa`/esito; richiede correlazione, timeout di business, retry e workflow/saga. La Release non può diventare `PIANIFICATO` finché lo snapshot completo non è pronto. |
+
+Questa bozza non decide quale opzione adottare. La scelta deve essere coerente con la regola snapshot completo, con le query Jira/GitLab e con la latenza che si accetta nell'interfaccia.
+
 ## 4. Modello dati proposto
 
 I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le entità costituiscono una possibile traduzione delle regole già approvate.
