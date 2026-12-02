@@ -18,10 +18,10 @@ Componenti pilota indicati:
 
 ## 2. Attori e regole già condivise
 
-- **Developer:** usa e configura i dati della macro-applicazione; può creare Release.
-- **Team Leader:** può eseguire le operazioni previste e, in esclusiva, promuovere e registrare le promozioni.
+- **Developer:** può creare una macro-applicazione e diventarne automaticamente membro; per le macro-applicazioni a cui è associato consulta e gestisce catalogo, JQL e configurazione Jira, e può creare Release.
+- **Team Leader:** opera come Developer e, in esclusiva, registra promozioni e completamento.
+- **AXON_ADMIN:** assegna/revoca in Axon le associazioni utenti–macro-applicazioni e gestisce utenti/configurazione Axon; non riceve implicitamente permessi di Team Leader né accesso al catalogo senza associazione esplicita come Developer/Team Leader.
 - **Amministratori Jira:** forniscono il token tecnico e la relativa data di scadenza per le query background.
-- **Developer o Team Leader autorizzato:** registra il token tecnico e la scadenza della macro-applicazione e gestisce i filtri JQL; le autorizzazioni puntuali di amministrazione del catalogo restano da dettagliare.
 
 Regole di dominio condivise per il pilota:
 
@@ -88,6 +88,9 @@ I tag del manifest sono stati verificati dall'utente; questa sessione non li ha 
 - **A-09** — La versione SemVer di una Release è univoca all'interno della macro-applicazione e non può essere modificata dopo la creazione.
 - **A-10** — Finché la Release è `PIANIFICATO`, Developer/Team Leader autorizzati possono modificare base, componenti inclusi e tag; ogni modifica registra autore e timestamp. Da `IN CORSO` in poi base e snapshot sono bloccati.
 - **A-11** — Dipendenze e ownership dei componenti non sono richieste nel pilota Tutor.
+- **A-12** — Developer e Team Leader possono gestire catalogo, JQL e credenziali Jira solo per le macro-applicazioni a cui sono associati; solo Team Leader registra promozioni/completamento. `AXON_ADMIN` gestisce utenti/configurazione e assegna/revoca le associazioni utente–macro-app, senza permessi Team Leader impliciti.
+- **A-13** — Le note descrittive della Release sono facoltative; possono essere modificate solo in `PIANIFICATO` e ogni modifica registra autore e timestamp.
+- **A-14** — Un Developer o Team Leader abilitato può creare una macro-applicazione e viene associato automaticamente come primo membro; `AXON_ADMIN` può poi assegnare/revocare gli altri membri.
 
 ## 4. Scenario B — Bug fix indipendente con Release di base
 
@@ -146,8 +149,9 @@ Dimostrare che il completamento è relativo al target della Release e non richie
 - **C-06** — Lo stato `COMPLETATO` può essere raggiunto con azione esplicita del Team Leader solo dopo la promozione registrata al target della Release, anche se il target è `TEST`.
 - **C-07** — Se si aggiunge un nuovo target a una Release `COMPLETATO`, lo stato torna `IN CORSO`.
 - **C-08** — La promozione registrata compare nella cronologia della Release e non crea una nuova Release per cambiare ambiente; non è consentito registrare due volte la stessa Release nello stesso ambiente.
-- **C-09** — L'ambiente associato a una promozione è selezionato tra quelli configurati per la macro-applicazione; l'ordine usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, senza imporre `PRODUZIONE` come target finale di ogni Release.
+- **C-09** — L'ambiente associato a una promozione è selezionato tra quelli configurati per la macro-applicazione; l'ordine usuale è `SVILUPPO` → `TEST` → `PRODUZIONE` ed è solo informativo, senza imporre `PRODUZIONE` come target finale.
 - **C-10** — Solo il Team Leader può marcare esplicitamente la Release `COMPLETATO`; la transizione non è automatica al momento della promozione.
+- **C-11** — Se una Release completata riceve un nuovo target, viene registrato solo quel target; non è obbligatorio registrare ambienti intermedi.
 
 ## 6. Scenario D — Incident Jira e token
 
@@ -182,13 +186,14 @@ Collegare gli incident Jira ai componenti usando filtri JQL definiti nel catalog
 
 | ID | User story | Priorità |
 |---|---|---|
-| US-01 | Come Developer/Team Leader, voglio creare e configurare una macro-applicazione con componenti, repository e ambienti, così da avere un catalogo affidabile. | MVP |
+| US-01 | Come Developer/Team Leader, voglio creare una macro-applicazione ed esserne associato automaticamente come primo membro, così da poter configurare componenti, repository e ambienti. | MVP |
 | US-02 | Come creatore di Release, voglio assegnare una versione SemVer, scegliere una base e registrare lo snapshot completo dei tag, così da rendere riproducibile la composizione. | MVP |
 | US-03 | Come membro del team, voglio vedere i componenti modificati rispetto alla base, così da capire rapidamente l'ambito della Release. | MVP |
 | US-04 | Come Team Leader, voglio registrare promozioni e completamento sullo stato unico della Release, così da sapere dove è arrivata rispetto al target scelto. | MVP |
 | US-05 | Come registrante di un componente, voglio associare e validare un filtro JQL, così da collegare gli incident corretti. | MVP |
 | US-06 | Come utente, voglio collegare Jira tramite OAuth 2.0 3LO; come utente autorizzato, voglio registrare il token tecnico background fornito dagli amministratori Jira e la sua scadenza, così da interrogare Jira in entrambi i contesti rispettando i permessi. | MVP |
 | US-07 | Come utente della macro-applicazione, voglio ricevere un promemoria in-app e via email sette giorni prima della scadenza del token background. | MVP |
+| US-08 | Come creatore di una Release, voglio aggiungere note descrittive facoltative mentre la Release è `PIANIFICATO`, così da documentarne lo scopo senza alterare lo snapshot tecnico. | MVP |
 
 ## 8. Dati del pilota e verifiche
 
@@ -207,7 +212,7 @@ Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tuto
 - Gli amministratori Jira devono fornire il token tecnico e la relativa scadenza, da inserire nella piattaforma tramite un canale sicuro. Il token non deve essere salvato nel repository.
 - Configurare SMTP aziendale TLS/autenticato tramite il canale sicuro previsto e associare gli utenti Tutor alle notifiche in-app/email. La regola di reminder approvata è giornaliera, con finestra oraria configurabile e invio una sola volta nella data a sette giorni dalla scadenza.
 
-## 9. Assunzioni e punti da confermare nel walkthrough
+## 9. Regole consolidate e confini del pilota
 
 1. La Release di bug fix eredita dalla base i tag non modificati; la promozione registra la Release completa e il diff identifica il componente o i componenti da rilasciare.
 2. La promozione in `TEST` può completare una Release se `TEST` è il suo target corrente, tramite azione esplicita del Team Leader dopo la registrazione della promozione.
@@ -216,4 +221,4 @@ Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tuto
 5. Il token tecnico background è gestito per macro-applicazione e il reminder è inviato a tutti gli utenti associati.
 6. Il JQL viene validato usando il token tecnico della macro-applicazione; le query foreground usano OAuth 2.0 3LO dell'utente attivo.
 7. La versione SemVer è univoca e immutabile all'interno della macro-applicazione. Base, componenti e tag sono modificabili solo in stato `PIANIFICATO`, con audit; da `IN CORSO` in poi base e snapshot sono congelati.
-8. **Da definire:** i campi descrittivi sono inclusi nel pilota; restano da fissare l'elenco minimo, l'eventuale obbligatorietà e le regole di modifica/audit per stato.
+8. Le note descrittive facoltative sono incluse nel pilota; sono modificabili solo mentre la Release è `PIANIFICATO` e ogni modifica è auditata.

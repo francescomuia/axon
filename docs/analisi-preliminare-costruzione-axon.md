@@ -1,6 +1,6 @@
 # Analisi architetturale e decisioni tecniche di Axon
 
-**Stato:** analisi consolidata come baseline MVP, ma non chiusa. Stack, piattaforma, SMTP, Keycloak, domini e principali regole di dominio sono concordati. OAuth GitLab con PKCE e OAuth Jira per le query utente sono stati convalidati dall’utente. Restano alcuni punti di dominio e dettagli del deployment manuale; i webhook GitLab sono opzionali e da decidere.
+**Stato:** analisi funzionale MVP consolidata e conclusa sulle decisioni condivise. Stack, piattaforma, SMTP, Keycloak, domini, permessi di base, flussi Jira/GitLab e principali regole di dominio sono concordati. L'utente ha verificato OAuth GitLab con PKCE e l'accesso/JQL Jira; per Jira è approvato OAuth 2.0 3LO in foreground, con API token personali solo come fallback. Restano dettagli implementativi e operativi da affrontare in progettazione tecnica e pre-deployment; i webhook GitLab sono opzionali.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
@@ -34,10 +34,10 @@ Il manifest Tutor già concordato (Release `1.0.0`, senza base, target `TEST`) �
 
 | Attore | Responsabilità/capacità previste | Configurazione o dettaglio residuo |
 |---|---|---|
-| Developer | Configura e consulta il catalogo; crea e consulta Release | Identità via Keycloak; associazione a macro-app e ruoli da configurare nel realm |
-| Team Leader | Opera come Developer; in esclusiva registra promozioni e completa la Release | Ruolo assegnato via gruppo/ruolo Keycloak, con amministrazione Axon |
-| Senior Developer | Valida inizialmente le dipendenze secondo processo | Se la validazione debba diventare un permesso/funzione in Axon nel primo MVP |
-| Developer/Team Leader autorizzato | Configura il token tecnico Jira e la relativa scadenza per la macro-applicazione | Autorizzazioni puntuali di amministrazione del catalogo da dettagliare |
+| Developer | Può creare una macro-applicazione (diventandone automaticamente membro); per quelle a cui è associato consulta e gestisce catalogo, JQL e configurazione Jira e crea/consulta Release | Ruolo `DEVELOPER` via Keycloak; scope di autorizzazione applicato per macro-app |
+| Team Leader | Opera come Developer; in esclusiva registra promozioni e completa la Release | Ruolo `TEAM_LEADER` via Keycloak, con permessi Developer inclusi |
+| Senior Developer | Valida inizialmente le dipendenze secondo processo | Attività fuori dal pilota Tutor; nessun permesso Axon dedicato nell'MVP |
+| AXON_ADMIN | Gestisce utenti, configurazione Axon e associazioni utente–macro-app; senza permessi impliciti di Team Leader | Ruolo `AXON_ADMIN` via Keycloak; gestione catalogo per macro-app esclusa se non associato anche come Developer/Team Leader |
 | Amministratori Jira | Forniscono il token tecnico | Canale aziendale sicuro per consegna e rotazione |
 
 Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. È previsto un Keycloak dedicato ad Axon e amministrato dal team Axon; la proposta architetturale OIDC è stata approvata e i dettagli implementativi sono nel §10.1.
@@ -49,7 +49,7 @@ Il controllo dei permessi deve essere applicato dal server, non soltanto nascost
 - **Macro-applicazione**: contenitore isolato dei componenti, ambienti, configurazioni Jira e Release.
 - **Componente**: nome, repository GitLab, eventuale JQL e metadati di ownership/dipendenze quando inclusi nello scope.
 - **Ambiente**: configurazione appartenente a una macro-applicazione; l'ordine consueto `SVILUPPO` → `TEST` → `PRODUZIONE` non rende la produzione obbligatoria.
-- **Release**: versione SemVer univoca nella macro-applicazione, base opzionale scelta dal creatore, target esplicito, stato globale e autore/tempi di audit.
+- **Release**: versione SemVer univoca nella macro-applicazione, base opzionale scelta dal creatore, target esplicito, note descrittive facoltative modificabili solo in `PIANIFICATO`, stato globale e autore/tempi di audit.
 - **Elemento di snapshot**: associa un componente a un tag letterale nella Release. Ogni snapshot deve comprendere tutti i componenti configurati per quella macro-applicazione.
 - **Promozione**: evento storico che associa una Release e un ambiente all'utente e al timestamp; non ha uno stato autonomo e non richiede evidenze.
 - **Configurazione di integrazione**: riferimenti e credenziali segregati per macro-applicazione e per utente, secondo il contesto foreground/background.
@@ -67,23 +67,23 @@ Il controllo dei permessi deve essere applicato dal server, non soltanto nascost
 8. La versione SemVer della Release è immutabile. Finché è `PIANIFICATO`, sono modificabili la base selezionata e i componenti/tag; una volta `IN CORSO`, base e snapshot sono congelati. Le modifiche pre-avvio sono auditabili.
 9. Axon registra il dato operativo ma non avvia pipeline/deployment automatici nel primo pilota; il deploy iniziale può essere manuale.
 
-### Questioni di dominio ancora da decidere
+### Decisioni funzionali e confini del pilota
 
-- **Campi descrittivi Release — deciso:** includere campi descrittivi nel pilota. Restano da specificare l'elenco minimo (es. note) e le regole di obbligatorietà/modifica/audit per stato.
-- Quando si aggiunge un ambiente target a una Release completata, si registra solo il nuovo target oppure anche il percorso atteso degli ambienti intermedi?
-- **Ordine ambienti — deciso:** l'ordine usuale è solo informativo; Axon non impedisce promozioni fuori sequenza e non rende la produzione obbligatoria. Resta da chiarire se, quando si estende un target dopo il completamento, si registri solo il nuovo target o anche gli ambienti intermedi.
-- Dipendenze e ownership sono fuori dal pilota Tutor; lo scope dopo il pilota resta da pianificare.
+- **Campi descrittivi Release:** nel pilota sono previste note facoltative, modificabili solo mentre la Release è `PIANIFICATO`, con audit.
+- **Ordine ambienti:** l'ordine usuale è solo informativo; Axon non impedisce promozioni fuori sequenza e non rende la produzione obbligatoria. Quando si estende il target dopo il completamento si registra solo il nuovo target; gli ambienti intermedi non sono obbligatori.
+- Dipendenze e ownership sono fuori dal pilota Tutor; l'eventuale scope successivo resta da pianificare.
 
 ## 5. Flussi principali
 
 ### 5.1 Configurazione di una macro-applicazione
 
-1. Un utente autorizzato crea la macro-applicazione.
-2. Registra componenti e repository; per ciascun componente può associare un filtro JQL.
+1. Un Developer o Team Leader abilitato crea una nuova macro-applicazione e viene associato automaticamente come primo membro.
+2. Registra componenti e repository; per ciascun componente può associare/modificare un filtro JQL.
 3. Configura manualmente gli ambienti effettivamente disponibili per quella macro-applicazione.
-4. Axon mostra i dati mancanti, la fonte e l'ultima sincronizzazione ove applicabile.
+4. Configura o ruota il token tecnico Jira della macro-applicazione tramite flusso protetto.
+5. Axon mostra i dati mancanti, la fonte e l'ultima sincronizzazione ove applicabile.
 
-Nel pilota Developer e Team Leader operano nel tool; solo il Team Leader registra promozioni/completamento. Le regole di audit sono già richieste. Restano da dettagliare le autorizzazioni puntuali di amministrazione del catalogo e l'eventuale disattivazione di componenti.
+Developer e Team Leader possono leggere e gestire catalogo, JQL e configurazione Jira solo per le macro-applicazioni a cui sono associati; AXON_ADMIN assegna/revoca tali associazioni e gestisce utenti/configurazione Axon, ma non ottiene permessi Team Leader né accesso al catalogo per implicazione. Solo il Team Leader registra promozioni e completamento. Le operazioni di modifica sono auditate; la disattivazione di componenti non fa parte del pilota.
 
 ### 5.2 Creazione e confronto di una Release
 
@@ -109,7 +109,7 @@ Se l'integrazione GitLab non è configurata o non è raggiungibile, è consentit
 - Foreground: OAuth 2.0 3LO dell'utente attivo; le query rispettano i suoi permessi e Axon non custodisce API token personali se il flusso OAuth resta disponibile.
 - Background: token tecnico fornito dagli amministratori Jira e associato alla macro-applicazione.
 - Protezione: token tecnico e ogni eventuale token di refresh persistito sono cifrati applicativamente a riposo, mascherati e mai esposti nei log; uso limitato alle query e API necessarie.
-- Scadenza: il creatore registra la data del token tecnico; sette giorni prima Axon avvisa tutti gli utenti della macro-applicazione via in-app ed email.
+- Scadenza: un Developer o Team Leader associato registra la data del token tecnico; sette giorni prima Axon avvisa tutti gli utenti della macro-applicazione via in-app ed email.
 
 Da definire in progettazione: gestione errori/API indisponibili, rotazione/revoca e trattamento dei token refresh secondo la politica OAuth Atlassian.
 
@@ -202,7 +202,7 @@ La proposta, ora **approvata dall'utente a livello architetturale**, è:
 - Angular usa OIDC Authorization Code con PKCE come client pubblico; redirect URI e origin sono limitati ad `https://axon.fmuiapps.com`; nessun client secret nel browser.
 - Quarkus opera come resource server OIDC e valida issuer, audience, firma e ruoli su ogni API; i controlli Angular sono solo presentazionali.
 - Ruoli: `DEVELOPER`, `TEAM_LEADER` (include i permessi Developer e può registrare promozioni/completamento) e `AXON_ADMIN` (gestione utenti/configurazione, senza Team Leader implicito).
-- Provisioning iniziale manuale, senza auto-registrazione pubblica; gruppi Keycloak assegnano i ruoli applicativi. Gli account amministrativi sono nominativi, MFA abilitata per amministratori, configurazione realm/client esportabile e backup/aggiornamenti in carico al team Axon.
+- Provisioning iniziale manuale, senza auto-registrazione pubblica; gruppi Keycloak assegnano i ruoli applicativi. AXON_ADMIN assegna/revoca in Axon le associazioni tra utenti e macro-applicazioni. Gli account amministrativi sono nominativi, MFA abilitata per amministratori, configurazione realm/client esportabile e backup/aggiornamenti in carico al team Axon.
 
 Restano dettagli implementativi da definire durante l'architettura: client ID, redirect URI di sviluppo e produzione, URL issuer/realm, mapping claim ruoli e modalità di backup/aggiornamento. I domini forniti in HTTP saranno pubblicati in HTTPS tramite TLS/ClusterIssuer.
 
@@ -215,7 +215,7 @@ Restano dettagli implementativi da definire durante l'architettura: client ID, r
 
 ### 10.3 Jira — accesso e custodia credenziali
 
-- **Foreground:** OAuth 2.0 3LO è il flusso preferito. L’utente ha confermato l’accesso Jira e la ricerca issue con le JQL pilota; l’integrazione rispetta i permessi dell’utente e Axon non deve custodire API token personali se OAuth è disponibile.
+- **Foreground:** OAuth 2.0 3LO è il flusso approvato. L’utente ha confermato l’accesso Jira e la ricerca issue con le JQL pilota; l’integrazione rispetta i permessi dell’utente e Axon non deve custodire API token personali salvo fallback.
 - **Background e validazione JQL:** usare l’account tecnico dedicato alla macro-applicazione, ammesso dagli amministratori. La validazione JQL usa il token tecnico; le query foreground usano l’identità OAuth dell’utente e quelle background il token tecnico. I permessi del servizio restano di sola lettura su progetto `TUT` e sui campi necessari.
 - **Rete:** il runtime Axon raggiunge Jira Cloud direttamente; gli utenti possono raggiungerlo dal browser.
 - **Token tecnico:** registrare scadenza e reminder già concordato. Se un token viene persistito in PostgreSQL, cifrarlo a livello applicativo con AES-256-GCM, nonce univoco e versione della chiave. La chiave è separata dal database e iniettata al backend tramite Kubernetes Secret cifrato in etcd, con RBAC minimo. Token e header di autenticazione non vanno nei log né nel browser.
@@ -229,7 +229,7 @@ Le decisioni raccolte sono approvate dall'utente; la Release di base è modifica
 2. **Ownership — approvato:** esclusa dal pilota Tutor.
 3. **Tag GitLab — approvato:** usare i tag letti dall'integrazione quando disponibile; consentire inserimento manuale se GitLab non è configurato o raggiungibile, anche per Release successive al bootstrap iniziale. In ogni caso registrare fonte, data e autore e non rappresentare l'inserimento manuale come verifica live GitLab.
 4. **Completamento — approvato:** il Team Leader registra la promozione al target e poi compie esplicitamente l'azione di completamento; nessun completamento automatico.
-5. **Modifiche Release — approvato:** la versione SemVer è immutabile. Release di base, componenti inclusi e tag possono essere modificati solo finché lo stato è `PIANIFICATO`; quando passa a `IN CORSO` o oltre, base e snapshot sono congelati. Ogni modifica pre-avvio deve essere auditata. I campi descrittivi sono inclusi nel pilota; elenco e regole di modifica/audit per stato restano da dettagliare. Il target segue la regola già concordata: può essere esteso dopo il completamento e questo riporta lo stato a `IN CORSO`.
+5. **Modifiche Release — approvato:** la versione SemVer è immutabile. Release di base, componenti inclusi, tag e note descrittive facoltative sono modificabili solo finché lo stato è `PIANIFICATO`; ogni modifica pre-avvio è auditata. Da `IN CORSO` in poi base e snapshot sono congelati. Il target può essere esteso dopo il completamento e questo riporta lo stato a `IN CORSO`; si registra solo il nuovo target, senza obbligo di ambienti intermedi.
 6. **Promozioni — approvato:** una sola registrazione per ambiente per Release; non si creano eventi duplicati dello stesso ambiente. Se serve un nuovo ciclo di rilascio/redeploy, va chiarito il processo senza introdurre stati separati per promozione.
 
 ### 10.5 Parametri runtime: stato e dati da raccogliere più avanti
@@ -259,20 +259,14 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 - Reminder: job giornaliero backend che individua i token tecnici in scadenza tra sette giorni; crea notifica in-app e invia email a tutti gli utenti associati alla macro-applicazione. Usare vincolo/idempotency key per evitare duplicati; con più repliche, esecuzione schedulata protetta da lock DB/outbox. La singola replica iniziale non cambia il requisito di idempotenza.
 - La proposta è approvata: controllare ogni giorno a un orario configurato e inviare una sola notifica nella data di scadenza meno sette giorni, con fuso orario esplicito. L'orario e il fuso si configureranno per ambiente durante il deployment.
 
-## 11. Decisioni confermate e punti aperti
+## 11. Decisioni funzionali concordate e rinvii tecnici
 
 ### Decisioni confermate
 
 - Se GitLab non è disponibile, Axon consente l'inserimento manuale dei tag anche per le Release successive al bootstrap, con fonte, data e autore visibili; non li presenta come lettura live.
-- Le autorizzazioni vanno definite per area funzionale, rispettando i ruoli Keycloak approvati e senza attribuire a `AXON_ADMIN` il ruolo di Team Leader.
-- I campi descrittivi della Release sono inclusi nel pilota.
-- L'ordine consueto degli ambienti è informativo: non si bloccano promozioni fuori sequenza e `PRODUZIONE` non è obbligatoria.
-
-### Da concordare per chiudere l'analisi funzionale MVP
-
-1. **Matrice permessi:** per ciascuna area (macro-applicazioni, componenti/ambienti, JQL, token Jira, utenti/configurazione), definire i ruoli autorizzati alle operazioni di lettura, creazione, modifica e disattivazione.
-2. **Campi descrittivi Release:** fissare l'elenco minimo per il pilota e se ogni campo è obbligatorio; definire in quali stati è modificabile e quali eventi vanno auditati.
-3. **Estensione del target:** quando si aggiunge un target dopo `COMPLETATO`, chiarire se si registra solo il nuovo target o anche ambienti intermedi. La sequenza non sarà comunque imposta dal sistema.
+- Developer e Team Leader possono gestire catalogo, JQL e credenziali Jira solo per le macro-applicazioni a cui sono associati; `AXON_ADMIN` assegna/revoca le associazioni e gestisce utenti/configurazione Axon, senza permessi Team Leader impliciti e senza accesso al catalogo salvo associazione esplicita come Developer/Team Leader.
+- I campi descrittivi del pilota sono note facoltative, modificabili e auditate solo mentre la Release è `PIANIFICATO`.
+- L'ordine consueto degli ambienti è informativo: non si bloccano promozioni fuori sequenza e `PRODUZIONE` non è obbligatoria. Se il target viene esteso dopo `COMPLETATO`, si registra solo il nuovo target; gli ambienti intermedi non sono obbligatori.
 
 ### Opzionali o rinviabili senza bloccare la chiusura dell'analisi MVP
 
@@ -280,4 +274,4 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 - Chart Helm, valori, risorse, probe, parametri database e procedure operative del deployment manuale, da raccogliere in fase pre-deployment con sistemisti e DBA (§10.5).
 - Dettagli di gestione degli errori/retry delle API e rotazione/revoca dei token, da specificare nella progettazione tecnica senza cambiare i flussi approvati.
 
-Una volta concordati i tre punti aperti e verificata la coerenza di questo documento con la specifica MVP, l'analisi funzionale può considerarsi conclusa; la progettazione dettagliata e lo sviluppo seguiranno lo stack concordato e non sono autorizzati da questo documento da soli.
+Con le decisioni funzionali concordate e la specifica MVP allineata, l'analisi funzionale può considerarsi conclusa. Chart/valori Helm, risorse, parametri runtime e procedure di deployment restano attività pre-deployment; dettagli implementativi delle integrazioni e l'eventuale webhook sono rinviati alla progettazione tecnica. Questo documento non avvia da solo il coding: si passerà allo sviluppo solo dopo aver concordato l'analisi e la progettazione necessaria.
