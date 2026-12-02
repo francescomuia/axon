@@ -73,11 +73,13 @@ La scelta dell'host non stabilisce immagini base, porte, path di health, regole 
 
 | Broker | Possibile adeguatezza | Limiti/validazioni necessarie |
 |---|---|---|
-| **Apache ActiveMQ Artemis** | Primo candidato per prova tecnica: broker di code/eventi con AMQP 1.0, adatto a volumi applicativi moderati; il protocollo AMQP 1.0 si allinea al connettore Quarkus da valutare. | Verificare compatibilità della versione del connettore Quarkus, persistenza/HA su Kubernetes, monitoraggio, backup e disponibilità del supporto operativo. |
-| **RabbitMQ** | Candidato diffuso per code e routing flessibile; adatto a comandi, richieste e notifiche asincrone. | Verificare connector Quarkus e protocollo/feature scelti, topologia affidabile, gestione code, DLQ, backup e supporto operativo. |
+| **RabbitMQ** | Primo candidato per la prova di fattibilità: broker diffuso per code e routing flessibile, adatto a comandi e notifiche asincrone. | Verificare connector Quarkus e protocollo/feature scelti, topologia affidabile, gestione code, DLQ, backup e supporto operativo. |
+| **Apache ActiveMQ Artemis** | Alternativa da confrontare: broker di code/eventi con AMQP 1.0, compatibile in linea di principio con il connettore Quarkus da valutare. | Verificare compatibilità della versione del connettore Quarkus, persistenza/HA su Kubernetes, monitoraggio, backup e disponibilità del supporto operativo. |
 | **Apache Kafka** | Utile se servono log durevoli, replay esteso, molti consumer indipendenti o grandi volumi. | Per il perimetro MVP appare più pesante del necessario; va scelto solo se esiste una motivazione di replay/streaming o una piattaforma già gestita. |
 
-**Raccomandazione da validare:** farei una prova di fattibilità con Artemis come prima opzione e RabbitMQ come alternativa; non introdurrei Kafka per Axon MVP senza un requisito concreto di streaming/replay. La scelta finale dipende dal supporto dei sistemisti e dalla compatibilità reale con la versione Quarkus scelta.
+**Direzione scelta per la prova di fattibilità:** RabbitMQ come primo candidato, con Artemis come alternativa. Non introdurrei Kafka per Axon MVP senza un requisito concreto di streaming/replay. La scelta non è ancora definitiva: prima di approvare il broker vanno verificati con la versione Quarkus scelta il connector/protocollo, persistenza e recupero dei messaggi, DLQ, autenticazione/TLS e operatività Kubernetes con i sistemisti.
+
+**Criteri per un eventuale PoC (da autorizzare dopo la progettazione):** produrre e consumare un evento persistente; gestire duplicato e retry senza doppie modifiche; verificare recovery dopo riavvio di consumer/broker, DLQ e osservabilità; autenticazione/TLS con credenziali fuori dal codice. Il PoC non deve contenere credenziali reali né creare risorse nel cluster senza accordo con i sistemisti.
 
 Qualunque opzione richiede contratti versionati, `eventId`, correlazione, retry limitati, idempotenza del consumatore e gestione degli eventi non elaborabili. Non si assume consegna exactly-once.
 
@@ -244,7 +246,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-08 | Jira 3LO | Verifica end-to-end prima dell'implementazione foreground | Eseguire e registrare l'esito; non presumere che la verifica Jira JQL precedente convalidi OAuth 3LO. |
 | T-09 | Errori integrazioni | Distinguere errore/indisponibilità da risultato vuoto; retry selettivi | Confermare comportamento UI e criteri di retry per ogni integrazione. |
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
-| T-11 | Trasporto eventi | Modello asincrono scelto; proposta preliminare Artemis, RabbitMQ alternativa, Kafka solo con esigenza specifica | Confermare broker dopo verifica dei sistemisti, prova con Quarkus, requisiti di persistenza/HA e runbook. Valutare outbox/inbox e recovery. |
+| T-11 | Trasporto eventi | Modello asincrono scelto; RabbitMQ primo candidato per la prova, Artemis alternativa; Kafka solo con esigenza specifica | Verificare connector/protocollo con Quarkus, persistenza/HA, DLQ e runbook con i sistemisti prima di approvare il broker. Definire outbox/inbox e recovery. |
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
 
 ## 11. Criterio di approvazione

@@ -272,7 +272,7 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 ### Opzionali o rinviabili senza bloccare la chiusura dell'analisi MVP
 
 - Webhook GitLab tag-push, da valutare come ottimizzazione rispetto al recupero tramite API.
-- Broker per gli eventi asincroni: valutare Artemis come prima opzione e RabbitMQ come alternativa; verificare con sistemisti compatibilità Quarkus, persistenza/HA e gestione operativa. Confronto nella [bozza di progettazione tecnica](progettazione-tecnica-mvp.md) §3.3.
+- Broker per gli eventi asincroni: RabbitMQ è il primo candidato per la prova di fattibilità, Artemis l'alternativa; verificare con sistemisti compatibilità Quarkus, persistenza/HA e gestione operativa. Confronto nella [bozza di progettazione tecnica](progettazione-tecnica-mvp.md) §3.3.
 - Chart Helm, valori, risorse, probe, parametri database e procedure operative del deployment manuale, da raccogliere in fase pre-deployment con sistemisti e DBA (§10.5).
 - Dettagli di gestione degli errori/retry delle API e rotazione/revoca dei token, da specificare nella progettazione tecnica senza cambiare i flussi approvati.
 
