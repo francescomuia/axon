@@ -1,6 +1,6 @@
 # Analisi preliminare per la costruzione di Axon
 
-**Stato:** analisi in corso. Stack, piattaforma, SMTP, Keycloak, domini e decisioni MVP sono stati indicati/approvati. OAuth GitLab è riuscito senza PKCE; PKCE resta da provare perché Postman non espone l'opzione. Jira OAuth, accesso alle risorse e query JQL sono riusciti (`HTTP 200`, risultati presenti). Automazione del deployment Axon rinviata; prima fase con deployment manuali.
+**Stato:** analisi in corso. Stack, piattaforma, SMTP, Keycloak, domini e decisioni MVP sono stati indicati/approvati. OAuth GitLab legge `/api/v4/user` e i tag repository; il tentativo PKCE separato è fermato da un errore di scope, quindi PKCE non è ancora valutato. Jira OAuth, accesso alle risorse e query JQL sono riusciti (`HTTP 200`, risultati presenti). Automazione del deployment Axon rinviata; prima fase con deployment manuali.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
@@ -214,23 +214,22 @@ Restano dettagli implementativi da definire durante l'architettura: client ID, r
 
 **Stato/proposta:**
 
-- **Foreground:** OAuth utente GitLab è registrabile dagli utenti, con scope read-only e redirect HTTPS; il flusso OAuth è riuscito nel test senza PKCE. Il supporto PKCE non è stato ancora verificato. Il token delegato viene usato dal backend per leggere i tag secondo i permessi personali. Preferire PKCE se il test S256 riesce; se non è supportato, usare Authorization Code lato backend confidential/BFF, senza client secret nel browser. Token personale read-only cifrato resta fallback; mai token in chat.
-- Resta da confermare, se non già incluso nella prova eseguita, che l'access token legge davvero `/api/v4/user` e l'endpoint dei tag del repository di prova.
+- **Foreground:** OAuth utente GitLab è registrabile dagli utenti, con scope read-only e redirect HTTPS. L'utente ha verificato che il token OAuth legge `/api/v4/user` e i tag dei repository. Il tentativo PKCE separato è arrivato a GitLab ma l'autorizzazione ha risposto `The requested scope is invalid, unknown, or malformed`; questo indica un problema di scope richiesto/non abilitato, non prova che PKCE sia rifiutato. Il token delegato viene usato dal backend secondo i permessi personali. Preferire PKCE se il test S256 con uno scope valido riesce; se non è supportato, usare Authorization Code lato backend confidential/BFF, senza client secret nel browser. Token personale read-only cifrato resta fallback; mai token in chat.
 - **Background:** nessun token di servizio finché non ci sono job schedulati che richiedono accesso indipendente dall'utente. In tal caso, token project/group access dedicato read-only, con permessi minimi, scadenza e rotazione.
 - **Webhook:** usarlo per ricevere eventi tag-push e aggiornare/invalidare cache se GitLab può invocare l'endpoint HTTPS Axon. Segreto webhook distinto dal token API, progetto mittente verificato, payload validato, elaborazione idempotente e audit senza segreti.
 - **Limite webhook:** notifica eventi ma non sostituisce l'API. Serve API per lettura iniziale, refresh dopo eventi eventualmente persi e controllo autorevole quando viene salvato lo snapshot.
 
 **Come verificare il supporto OAuth (senza condividere segreti):**
 
-1. È confermato che gli utenti possono registrare OAuth app e che scope read-only e redirect HTTPS sono ammessi. Il test OAuth è riuscito senza PKCE; il supporto/necessità di PKCE va verificato separatamente con una prova S256 (non dedurre che l'istanza lo supporti o lo rifiuti dal test senza PKCE).
-2. Prendi il GitLab base URL dalla barra del browser; le URL OAuth/API mostrate nella prova assumono gli endpoint standard `/oauth/authorize`, `/oauth/token` e `/api/v4`.
-3. Completa il consenso e i due GET di verifica descritti nella prova pratica. Il successo della richiesta `/api/v4/user` verifica token utente; la lettura del tag verifica lo scope e i permessi sul repository.
+1. È confermato che gli utenti possono registrare OAuth app e che il token OAuth già ottenuto legge `/api/v4/user` e i tag. Il tentativo PKCE ha invece riportato scope invalido; non dedurre da questo che PKCE sia rifiutato.
+2. Nell'app OAuth di test controlla quali scope sono effettivamente selezionati/consentiti. Scope dei PAT e scope delle OAuth app possono differire; la richiesta di autorizzazione deve usare solo scope mostrati come disponibili nell'app. Per isolare il test PKCE prova un singolo scope read-only disponibile (ad esempio `read_repository` se selezionato), senza aggiungere `read_api` se l'interfaccia OAuth non lo offre.
+3. Prendi il GitLab base URL dalla barra del browser; le URL OAuth/API assumono gli endpoint standard `/oauth/authorize`, `/oauth/token` e `/api/v4`. Ripeti l'autorizzazione con PKCE S256 e uno scope valido, poi scambia code/verifier. HTTP 200 al token endpoint dimostra il supporto PKCE.
 4. Verificare separatamente se la policy consente webhook di tag-push e se il servizio GitLab può raggiungere `https://axon.fmuiapps.com` in ingresso (DNS, firewall/allowlist, TLS). Il fatto che Axon raggiunga GitLab in uscita non garantisce il percorso inverso.
 
 **Prova pratica guidata (da eseguire tu; non condividere client secret o access token):**
 
 1. Prendi la base URL effettiva dalla barra del browser GitLab (nell'inventario i repository usano `tch-gitlab01.gruppo.autostrade.it`; usa l'host web effettivo).
-2. Registra un'app OAuth temporanea, ad esempio `axon-oauth-test`, nella pagina Applications del tuo profilo. Imposta callback `https://oauth.pstmn.io/v1/callback` (oppure la callback aziendale/Postman approvata) e scope `read_api read_repository`. Non selezionare “trusted”/skip consent; usa PKCE S256 se Postman e l'istanza lo permettono. Se l'interfaccia richiede un client secret, salvalo solo nel vault locale/Postman, non in chat o repository.
+2. Registra un'app OAuth temporanea, ad esempio `axon-oauth-test`, nella pagina Applications del tuo profilo. Imposta callback `https://oauth.pstmn.io/v1/callback` (oppure la callback aziendale/Postman approvata) e seleziona gli scope read-only effettivamente offerti dall'interfaccia OAuth. Non dare per scontato che `read_api` dei PAT sia valido anche per OAuth. Non selezionare “trusted”/skip consent. Se l'interfaccia richiede un client secret, salvalo solo nel vault locale/Postman, non in chat o repository.
 3. In Postman crea una richiesta GET a `<GITLAB_BASE_URL>/api/v4/user`, sezione Authorization → OAuth 2.0 → Authorization Code. Authorization URL `<GITLAB_BASE_URL>/oauth/authorize`; Access Token URL `<GITLAB_BASE_URL>/oauth/token`; inserisci Client ID e (solo localmente) eventuale secret, callback identica a quella registrata, scope e PKCE S256. Avvia “Get New Access Token”, accedi con l'account GitLab e approva il consenso. La risposta `200` a `/api/v4/user` verifica emissione/uso del token utente.
 4. Riusa il token solo in Postman e invia GET `<GITLAB_BASE_URL>/api/v4/projects/sistemi-tech%2Ftutor%2Ftutor-be%2Ftutor-portali/repository/tags?per_page=100`. `200` con l'elenco tag verifica scope e accesso API al repository. Se Postman dalla workstation non raggiunge l'API, non è un fallimento OAuth: il test API va ripetuto da un runner/rete autorizzata o dall'ambiente Axon quando disponibile; il flusso interattivo nel browser resta verificabile subito.
 5. Annota soltanto esito, scope, se PKCE è riuscito e status HTTP (non il body se contiene dati interni); revoca il token/app di test al termine. Non inviare screenshot con ID/secret/token.
@@ -247,12 +246,13 @@ from urllib.parse import urlencode
 import base64, hashlib, secrets
 base = input("GitLab base URL: ").rstrip("/")
 client_id = input("Client ID: ")
+scope = input("Scope exactly as enabled on the OAuth app (e.g. read_repository): ")
 redirect = "http://localhost:8765/callback"
 verifier = secrets.token_urlsafe(64)
 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
 state = secrets.token_urlsafe(24)
 params = {"client_id": client_id, "redirect_uri": redirect, "response_type": "code",
-          "scope": "read_api read_repository", "state": state,
+          "scope": scope, "state": state,
           "code_challenge": challenge, "code_challenge_method": "S256"}
 print("CODE_VERIFIER (keep local):", verifier)
 print("STATE (keep local):", state)
@@ -324,7 +324,7 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 
 ## 11. Prossimi passi proposti
 
-1. Completare la prova PKCE GitLab §10.2 (Postman attuale non espone il controllo) e verificare, se non già fatto, la lettura API dei tag e il webhook tag-push.
+1. Ripetere il test PKCE GitLab §10.2 usando uno scope OAuth effettivamente selezionato nell'app (il test API utente/tag è già riuscito); verificare ancora webhook tag-push e raggiungibilità GitLab→Axon.
 2. La ricerca Jira OAuth/JQL è stata verificata con `HTTP 200` e risultati; non richiede ulteriori prove per questo caso.
 3. Definire i soli dettagli di dominio ancora aperti: campi descrittivi modificabili e ordine/promozioni ambienti, se necessario.
 4. Confermare se per i primi deploy manuali Axon userà Helm con un chart nel repository Axon; automazione CD rimandata.
