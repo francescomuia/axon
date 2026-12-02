@@ -274,7 +274,7 @@ Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. 
 3. Ogni servizio Quarkus valida issuer, audience, firma e scadenza, quindi usa i claim gruppo/ruolo scoped per verificare che l'utente sia autorizzato per la macro-app richiesta; non si prevede lookup Keycloak a ogni richiesta.
 4. Il backend usa l'identificativo stabile del soggetto Keycloak per l'audit e non accetta dal client l'identità dell'autore come dato autorevole.
 
-`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon; ciò richiede al backend di aggiornare i gruppi Keycloak con un client tecnico a privilegi minimi. Il client, le operazioni ammesse e la gestione degli errori devono essere concordati e provati. Poiché i servizi autorizzano usando i claim, le revoche diventano effettive quando il token aggiornato è presentato: durata massima del token e comportamento di invalidazione sono da definire. Il mapping dei gruppi/ruoli nei claim e i dettagli dei client/redirect URI restano configurazione tecnica Keycloak, senza cambiare i ruoli funzionali concordati.
+`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon; i servizi devono usare credenziali tecniche a privilegi minimi per le operazioni Keycloak. **Proposta:** client separati, con `axon-catalog` autorizzato a gestire i gruppi app-scoped e `axon-integrations` autorizzato soltanto a leggere membership e recapiti per i reminder. Da verificare se la versione/configurazione Keycloak permette di restringere davvero i privilegi ai gruppi Axon; evitare `realm-admin`. Un client condiviso ridurrebbe configurazioni ma aumenterebbe il blast radius. Poiché i servizi autorizzano usando i claim, le revoche diventano effettive quando il token aggiornato è presentato: durata massima del token e comportamento di invalidazione sono da definire. Il mapping dei gruppi/ruoli nei claim e i dettagli dei client/redirect URI restano configurazione tecnica Keycloak, senza cambiare i ruoli funzionali concordati.
 
 ### Modello dei ruoli scoped alle macro-app
 
@@ -282,7 +282,6 @@ Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. 
 
 Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la direzione selezionata, perché renderebbe il livello Team Leader uguale in tutte le macro-app a cui l'utente appartiene.
 
-`AXON_ADMIN` gestisce le associazioni dall'interfaccia Axon; il backend deve aggiornare i gruppi Keycloak con un client tecnico a privilegi minimi. Vanno progettati autorizzazioni Admin API, mapping nei token o lookup server-side, consistenza dopo revoca e gestione degli errori.
 
 ### 6.2 GitLab
 
@@ -386,13 +385,14 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente il catalogo authoritative; se la revisione cambia, rifiuta con `409` e la UI ricarica/conferma | Definire il formato della revisione catalogo e assicurare che errori di indisponibilità siano distinti da snapshot incompleto. |
 | T-14 | Destinatari reminder | Lettura membri gruppo Keycloak via Admin API, senza copia locale; retry solo nella finestra della data prevista e nessun invio parziale. Email assente: in-app comunque, errore email auditato. | Definire scope Admin API minimo; al termine della finestra registrare fallimento di risoluzione e richiedere intervento. |
 | T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
-| T-16 | Gate GitLab callback | PKCE e lettura tag verificati dall'utente, ma non il callback/backend custody | Verificare client OAuth, redirect HTTPS, PKCE, necessità del client secret, refresh e revoca prima di implementare il flusso server-side. |
+| T-16 | Gate GitLab callback | Direzione server-side approvata; PKCE e lettura tag verificati, non il callback/backend custody | Verificare client OAuth, redirect HTTPS, PKCE, necessità del client secret, refresh e revoca prima di implementare il flusso server-side. |
+| T-17 | Client Keycloak Admin API | Proposta: client separati; catalogo modifica gruppi, integrazioni legge membership/recapiti | Confermare separazione e verificare privilegi realmente minimi/supportati dalla configurazione Keycloak; mai concedere `realm-admin` per comodità. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07 e T-09–T-15;
+1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17;
 2. i gate T-08 Jira 3LO e T-16 callback GitLab backend sono superati, oppure è stata concordata un'alternativa per il rispettivo flusso;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
