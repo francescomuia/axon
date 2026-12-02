@@ -224,7 +224,8 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 | `release_snapshot_item` | Una riga per ogni componente della macro-app e il tag selezionato; snapshot completo. Conservare anche la fonte del tag (`gitlab`/`manuale`), timestamp e autore dell'acquisizione/inserimento. |
 | `promotion` | Evento manuale Release–ambiente con autore e timestamp; vincolo univoco Release+ambiente. Nessuna evidenza o stato autonomo. |
 | `jira_macro_application_config` | Configurazione tecnica Jira per macro-app, inclusi token cifrato, scadenza e metadati non segreti. Il valore in chiaro non viene restituito dopo il salvataggio. |
-| Credenziali OAuth utente (se persistite) | Eventuali credenziali Jira 3LO o GitLab associate al subject; segregate per provider/utente, cifrate applicativamente e accessibili solo al servizio integrazioni. Custodia backend, durata, refresh e revoca dipendono dalle decisioni specifiche dei due flussi. |
+| `user_gitlab_oauth_credential` | Subject Keycloak, credenziali delegate GitLab associate all'utente (access/refresh token se emessi), scope, scadenza e versione chiave; cifratura applicativa e accesso esclusivo a `axon-integrations`. Nessun token restituito al frontend. |
+| `user_jira_oauth_credential` | Eventuali credenziali Jira 3LO associate al subject; segregate per utente, cifrate applicativamente e accessibili solo al servizio integrazioni. Persistenza/durata dipendono dal gate 3LO e dalla policy Atlassian. |
 | `audit_event` | Attore, macro-app, entità, operazione, timestamp e attributi non segreti necessari a ricostruire le modifiche. Non registrare token, header di autenticazione o payload sensibili. |
 | `notification_delivery` | Destinatario, tipo, riferimento alla scadenza, canale, timestamp ed esito; chiave di idempotenza contro invii duplicati. |
 | Outbox/inbox eventi (proposta) | Tabelle tecniche per persistere eventi in uscita e deduplicare quelli in ingresso; payload senza segreti. La tecnologia/trasporto e la retention sono da concordare. |
@@ -283,15 +284,19 @@ Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la dire
 - OAuth utente PKCE e lettura tag sono stati verificati dall'utente; il runtime Quarkus chiama GitLab dal cluster, non dalla workstation locale.
 - In locale il client GitLab è sostituito da un adapter simulato.
 - Se GitLab non è configurato o raggiungibile, l'inserimento manuale dei tag è ammesso e l'origine è registrata e mostrata.
-#### Custodia del token delegato — confronto da decidere
+#### Custodia del token delegato — decisione raccolta
 
-| Opzione | Vantaggi | Costi/rischi |
-|---|---|---|
-| Token per richiesta: Angular lo mantiene in memoria e lo invia a `axon-integrations` su TLS; il backend non lo persiste | Nessun token GitLab persistito nel DB; revoca/refresh restano nel contesto della sessione utente. | Il token è presente nel browser e transita nelle richieste Axon; maggiore impatto di XSS e rischio di esposizione in strumenti client/log se non rigorosamente escluso. Non usare local storage. |
-| Custodia server-side: callback/token gestiti dal backend e token cifrato in PostgreSQL per utente | Angular non riceve il token GitLab; coerente con chiamate GitLab dal cluster e controllo centralizzato di refresh/revoca. | Axon custodisce token delegati a lungo termine; servono cifratura, chiavi, rotazione, cancellazione, callback OAuth backend e protezioni/permessi DB. |
+**Scelta:** `axon-integrations` custodisce server-side il token OAuth GitLab per utente, cifrato applicativamente nel proprio schema PostgreSQL; Angular non riceve né memorizza il token. Le API GitLab richieste dal flusso usano scope `read_api` e partono dal cluster.
 
-**Raccomandazione da validare:** preferire custodia server-side cifrata, perché le chiamate live partono dal servizio nel cluster; prima verificare che il flusso GitLab PKCE e la policy aziendale consentano callback e refresh gestiti dal backend. In entrambi i casi token mai in local storage, codice, URL o log; scope minimo read-only.
-- Cache, TTL, gestione rate limit e webhook sono scelte implementative ancora da valutare; il webhook è opzionale e non sostituisce il recupero tramite API.
+**Flusso backend da verificare:**
+
+1. Angular avvia il collegamento presso `axon-integrations`; il servizio genera `state` e PKCE verifier e conserva temporaneamente i dati della richiesta.
+2. Il browser viene reindirizzato alla pagina di autorizzazione GitLab.
+3. GitLab richiama un callback HTTPS su `api.axon.fmuiapps.com`; il servizio valida `state`, scambia il code usando PKCE e l'eventuale client secret gestito solo come Kubernetes Secret.
+4. Il servizio cifra e salva token, scope e scadenza associandoli al subject Keycloak; poi reindirizza Angular a una pagina di esito priva di token.
+5. Le richieste successive usano il token dal backend; refresh, revoca/disconnessione e cancellazione delle credenziali vanno implementati e auditati senza loggare valori segreti.
+
+Il flusso PKCE e la lettura live sono stati verificati dall'utente, ma non questo schema di callback/custodia backend. Prima di implementare, verificare il supporto del client OAuth GitLab configurato per callback backend, PKCE, eventuale client secret, refresh e revoca. In locale usare adapter simulati; cache/TTL/rate limit e webhook restano scelte implementative, con webhook opzionale.
 
 ### 6.3 Jira
 
@@ -375,14 +380,15 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
 | T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente il catalogo authoritative; se la revisione cambia, rifiuta con `409` e la UI ricarica/conferma | Definire il formato della revisione catalogo e assicurare che errori di indisponibilità siano distinti da snapshot incompleto. |
 | T-14 | Destinatari reminder | Lettura membri gruppo Keycloak via Admin API al momento dell'invio, senza copia locale | Definire scope Admin API minimo, gestione utenti senza email e comportamento/retry se Keycloak è indisponibile, mantenendo idempotenza e destinatari completi. |
-| T-15 | Custodia OAuth GitLab | OAuth PKCE e tag live verificati dall'utente; runtime integrazioni chiama GitLab dal cluster | Scegliere token per richiesta in memoria oppure persistenza cifrata per utente; definire refresh/revoca senza esporre token in browser storage o log. |
+| T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
+| T-16 | Gate GitLab callback | PKCE e lettura tag verificati dall'utente, ma non il callback/backend custody | Verificare client OAuth, redirect HTTPS, PKCE, necessità del client secret, refresh e revoca prima di implementare il flusso server-side. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
 1. l'utente ha approvato o modificato le proposte T-01–T-07 e T-09–T-15;
-2. il gate T-08 Jira 3LO è superato o l'utente ha esplicitamente scelto il fallback API token per l'MVP;
+2. i gate T-08 Jira 3LO e T-16 callback GitLab backend sono superati, oppure è stata concordata un'alternativa per il rispettivo flusso;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
 

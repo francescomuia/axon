@@ -209,7 +209,7 @@ Restano dettagli implementativi da definire durante l'architettura: client ID, r
 
 ### 10.2 GitLab — accesso e sincronizzazione
 
-- **Foreground:** OAuth utente GitLab con Authorization Code + PKCE S256 e scope `read_api`; il token delegato rispetta i permessi dell’utente. L’utente ha confermato che il flusso consente la lettura del profilo e dei tag.
+- **Foreground:** OAuth utente GitLab con Authorization Code + PKCE S256 e scope `read_api`; il token delegato rispetta i permessi dell’utente. L’utente ha confermato che il flusso consente la lettura del profilo e dei tag. Decisione raccolta: `axon-integrations` custodisce server-side il token cifrato per utente; Angular non riceve né memorizza il token. Callback backend, refresh e revoca sono ancora da verificare end-to-end.
 - **Sviluppo locale:** GitLab non è raggiungibile dall’applicazione sulle workstation; lo sviluppo locale usa un adapter simulato. Le chiamate live avvengono dal runtime Axon nel cluster. Gli utenti possono raggiungere GitLab dal browser per autenticarsi.
 - **Background:** nessun token tecnico finché non esistono job che devono leggere GitLab senza un utente. Se servirà, si userà un token di servizio dedicato, read-only, con scadenza e rotazione.
 - **Webhook:** possibile evoluzione per aggiornare la cache sui tag-push, ma non sostituisce l’API per caricamento iniziale, recupero dopo eventi persi e verifica del tag alla creazione dello snapshot. Resta da decidere se abilitarlo e confermare che GitLab possa raggiungere l’endpoint Axon via HTTPS. Se adottato: secret dedicato, mittente verificato e gestione idempotente.
