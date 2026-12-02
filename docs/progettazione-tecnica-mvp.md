@@ -134,7 +134,7 @@ sequenceDiagram
     end
 ```
 
-**Punto tecnico aperto:** definire cosa fare se la revisione del catalogo cambia tra la selezione UI e il salvataggio (es. risposta `409` e refresh) e come distinguere catalogo indisponibile da snapshot incompleto.
+**Decisione raccolta:** se la revisione del catalogo cambia tra la selezione UI e il salvataggio, `axon-release` rifiuta la richiesta con `409`, la UI ricarica il catalogo e chiede di riconfermare lo snapshot. Se il catalogo è indisponibile, la Release non viene salvata; l'errore resta distinto da uno snapshot incompleto.
 
 **Letture integrazioni sincrone:** Angular richiede i tag live a `axon-integrations` mentre l'utente seleziona i componenti; la validazione JQL e la ricerca incident foreground restituiscono risposta immediata da Jira. Errori/timeout devono essere espliciti e non equivalere a liste vuote. Solo per tag GitLab è consentito il fallback manuale già approvato; le query Jira non hanno un fallback manuale di risultati.
 
@@ -170,7 +170,7 @@ Keycloak e outbox Axon non partecipano a una transazione atomica: va definito co
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo; durata e revoca effettiva devono essere definite.
 
-**Destinatari reminder — scelta aperta:** `axon-integrations` deve trovare tutti gli utenti associati alla macro-app. Opzioni da confrontare: leggere i membri del gruppo da Keycloak Admin API al momento dell'invio (meno dati duplicati, ma permesso di lettura utenti e dipendenza runtime) oppure mantenere una proiezione locale aggiornata da `MembershipChanged` (meno chiamate runtime, ma dati personali duplicati e necessità di recovery/reconciliation). In entrambi i casi va garantito l'invio a tutti gli utenti associati come richiesto.
+**Decisione raccolta:** `axon-integrations` legge i membri del gruppo Keycloak tramite Admin API al momento dell'invio, senza proiezione locale di dati personali. Restano da definire il privilegio minimo per leggere i membri e gli indirizzi email, la gestione di utenti senza email e il comportamento se Keycloak è indisponibile al job; non inviare reminder parziali senza registrare l'esito.
 
 #### Eventi di dominio candidati
 
@@ -188,15 +188,15 @@ Nomi e schema sono proposte, non approvati; ogni evento deve avere ID e versione
 sequenceDiagram
     participant Job as axon-integrations scheduler
     participant DB as Schema integrazioni
-    participant Members as Resolver membership (da scegliere)
+    participant KC as Keycloak Admin API
     participant SMTP as SMTP aziendale
     participant API as axon-integrations API
     participant UI as Angular
 
     Job->>DB: Trova token tecnici in scadenza tra 7 giorni
     loop Per ciascuna macro-app/scadenza
-        Job->>Members: Ottieni utenti associati
-        Members-->>Job: Subject e recapito necessario
+        Job->>KC: Leggi membri del gruppo scoped (membership e ruolo)
+        KC-->>Job: Subject e recapito necessario
         Job->>DB: Registra consegne in-app/email idempotenti
         Job->>SMTP: Invia email (TLS)
         SMTP-->>Job: Esito invio
@@ -208,7 +208,7 @@ sequenceDiagram
     API-->>UI: Risposta
 ```
 
-Il diagramma mostra il processo logico, non il meccanismo di membership: usare Keycloak Admin API o proiezione eventi è ancora la decisione T-14. L'email è inviata una sola volta nella data prevista e i retry non devono duplicare la notifica.
+Il diagramma riflette la decisione di leggere i membri tramite Keycloak Admin API. Privilegi minimi, utenti senza recapito e comportamento se l'API è indisponibile restano da definire. L'email è inviata una sola volta nella data prevista e i retry non devono duplicare la notifica.
 
 ## 4. Modello dati proposto
 
@@ -283,7 +283,14 @@ Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la dire
 - OAuth utente PKCE e lettura tag sono stati verificati dall'utente; il runtime Quarkus chiama GitLab dal cluster, non dalla workstation locale.
 - In locale il client GitLab è sostituito da un adapter simulato.
 - Se GitLab non è configurato o raggiungibile, l'inserimento manuale dei tag è ammesso e l'origine è registrata e mostrata.
-- **Custodia del token delegato — da decidere:** valutare token passato dal client al backend per la singola operazione e mantenuto solo in memoria, oppure custodia server-side cifrata per utente nel servizio integrazioni. La scelta deve evitare token in local storage/log, rispettare i permessi utente e definire refresh/revoca.
+#### Custodia del token delegato — confronto da decidere
+
+| Opzione | Vantaggi | Costi/rischi |
+|---|---|---|
+| Token per richiesta: Angular lo mantiene in memoria e lo invia a `axon-integrations` su TLS; il backend non lo persiste | Nessun token GitLab persistito nel DB; revoca/refresh restano nel contesto della sessione utente. | Il token è presente nel browser e transita nelle richieste Axon; maggiore impatto di XSS e rischio di esposizione in strumenti client/log se non rigorosamente escluso. Non usare local storage. |
+| Custodia server-side: callback/token gestiti dal backend e token cifrato in PostgreSQL per utente | Angular non riceve il token GitLab; coerente con chiamate GitLab dal cluster e controllo centralizzato di refresh/revoca. | Axon custodisce token delegati a lungo termine; servono cifratura, chiavi, rotazione, cancellazione, callback OAuth backend e protezioni/permessi DB. |
+
+**Raccomandazione da validare:** preferire custodia server-side cifrata, perché le chiamate live partono dal servizio nel cluster; prima verificare che il flusso GitLab PKCE e la policy aziendale consentano callback e refresh gestiti dal backend. In entrambi i casi token mai in local storage, codice, URL o log; scope minimo read-only.
 - Cache, TTL, gestione rate limit e webhook sono scelte implementative ancora da valutare; il webhook è opzionale e non sostituisce il recupero tramite API.
 
 ### 6.3 Jira
@@ -366,8 +373,8 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
 | T-11 | Trasporto eventi | Modello asincrono scelto; RabbitMQ primo candidato per la prova, Artemis alternativa; Kafka solo con esigenza specifica | Verificare connector/protocollo con Quarkus, persistenza/HA, DLQ e runbook con i sistemisti prima di approvare il broker. Definire outbox/inbox e recovery. |
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
-| T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente catalogo authoritative; schema/versione del catalogo è ancora da definire | Se il catalogo cambia tra lettura UI e commit Release, decidere se rifiutare con `409` e refresh oppure applicare una diversa strategia versionata; in ogni caso mai creare snapshot incompleto. |
-| T-14 | Destinatari reminder | Tutti gli utenti associati alla macro-app devono ricevere in-app/email | Scegliere lettura group members da Keycloak al momento dell'invio o proiezione locale via eventi; stabilire permessi API, dati personali, recovery e riconciliazione. |
+| T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente il catalogo authoritative; se la revisione cambia, rifiuta con `409` e la UI ricarica/conferma | Definire il formato della revisione catalogo e assicurare che errori di indisponibilità siano distinti da snapshot incompleto. |
+| T-14 | Destinatari reminder | Lettura membri gruppo Keycloak via Admin API al momento dell'invio, senza copia locale | Definire scope Admin API minimo, gestione utenti senza email e comportamento/retry se Keycloak è indisponibile, mantenendo idempotenza e destinatari completi. |
 | T-15 | Custodia OAuth GitLab | OAuth PKCE e tag live verificati dall'utente; runtime integrazioni chiama GitLab dal cluster | Scegliere token per richiesta in memoria oppure persistenza cifrata per utente; definire refresh/revoca senza esporre token in browser storage o log. |
 
 ## 11. Criterio di approvazione
