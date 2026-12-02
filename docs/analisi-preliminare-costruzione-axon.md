@@ -1,6 +1,6 @@
 # Analisi preliminare per la costruzione di Axon
 
-**Stato:** analisi in corso. Stack, deploy, database, Liquibase all'avvio, SMTP, Keycloak dedicato, cifratura dei Kubernetes Secret in etcd e domini sono stati indicati dall'utente. La proposta Keycloak/OIDC è approvata; restano da validare modalità OAuth GitLab, autenticazione Jira e alcuni dettagli di dominio/MVP.
+**Stato:** analisi in corso. Stack, piattaforma, SMTP, Keycloak, domini e decisioni MVP sono stati indicati/approvati. OAuth GitLab è riuscito senza PKCE; il supporto PKCE resta da provare. Jira OAuth e accesso alle risorse sono riusciti; resta la prova di ricerca JQL. Automazione del deployment Axon rinviata; prima fase con deployment manuali.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
@@ -64,15 +64,15 @@ Il controllo dei permessi deve essere applicato dal server, non soltanto nascost
 5. Lo stato è uno solo per la Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`.
 6. Il completamento è relativo al target corrente; non richiede la produzione. Se si aggiunge un target dopo il completamento, la Release torna `IN CORSO`.
 7. Solo il Team Leader registra una promozione; autore e timestamp sono generati dal sistema; nessuna evidenza è richiesta. Per una Release è consentita una sola registrazione per ambiente.
-8. La versione SemVer della Release è immutabile. Componenti inclusi e tag sono modificabili solo in stato `PIANIFICATO`; da `IN CORSO` in poi lo snapshot è congelato. Le modifiche pre-avvio sono auditabili.
-9. Axon registra il dato operativo ma non avvia o modifica pipeline/deployment.
+8. La versione SemVer della Release è immutabile. Finché è `PIANIFICATO`, sono modificabili la base selezionata e i componenti/tag; una volta `IN CORSO`, base e snapshot sono congelati. Le modifiche pre-avvio sono auditabili.
+9. Axon registra il dato operativo ma non avvia pipeline/deployment automatici nel primo pilota; il deploy iniziale può essere manuale.
 
-### Questioni di dominio da decidere
+### Questioni di dominio ancora da decidere
 
-- Le Release e i loro snapshot, una volta create, sono immutabili? Se sono modificabili, quali cambiamenti sono ammessi e come si conserva la storia?
+- Quali campi descrittivi della Release (es. note) sono modificabili dopo la creazione e in quali stati?
 - Quando si aggiunge un ambiente target a una Release completata, si registra solo il nuovo target oppure anche il percorso atteso degli ambienti intermedi?
 - L'applicazione deve impedire una promozione fuori dall'ordine usuale degli ambienti, oppure l'ordine è solo informativo? Le decisioni correnti non autorizzano a imporre un percorso rigido.
-- Le dipendenze dei componenti fanno parte del primo MVP, considerato che sono presenti nell'analisi generale ma non sono descritte come scenario centrale nella specifica MVP Tutor?
+- Dipendenze e ownership sono fuori dal pilota Tutor; lo scope dopo il pilota resta da pianificare.
 
 ## 5. Flussi principali
 
@@ -212,16 +212,17 @@ Restano dettagli implementativi da definire durante l'architettura: client ID, r
 
 **Accessibilità:** GitLab è raggiungibile dal runtime Axon nel cluster, ma non dall'applicazione eseguita sulle workstation locali; gli utenti Axon possono raggiungerlo dal browser. In locale si sviluppa contro un adapter/mock, con test d'integrazione live dall'ambiente Axon. Il browser-to-GitLab necessario per il consenso OAuth è confermato.
 
-**Proposta:**
+**Stato/proposta:**
 
-- **Foreground:** OAuth utente GitLab è registrabile dagli utenti; l'utente conferma gli scope read-only, Authorization Code/PKCE e redirect HTTPS come supportati. Il token delegato viene usato dal backend per leggere i tag secondo i permessi personali. È pending il test end-to-end guidato sotto. Se la prova pratica smentisce una parte della policy, valutare token personale read-only cifrato come fallback; mai token in chat.
+- **Foreground:** OAuth utente GitLab è registrabile dagli utenti, con scope read-only e redirect HTTPS; il flusso OAuth è riuscito nel test senza PKCE. Il supporto PKCE non è stato ancora verificato. Il token delegato viene usato dal backend per leggere i tag secondo i permessi personali. Preferire PKCE se il test S256 riesce; se non è supportato, usare Authorization Code lato backend confidential/BFF, senza client secret nel browser. Token personale read-only cifrato resta fallback; mai token in chat.
+- Resta da confermare, se non già incluso nella prova eseguita, che l'access token legge davvero `/api/v4/user` e l'endpoint dei tag del repository di prova.
 - **Background:** nessun token di servizio finché non ci sono job schedulati che richiedono accesso indipendente dall'utente. In tal caso, token project/group access dedicato read-only, con permessi minimi, scadenza e rotazione.
 - **Webhook:** usarlo per ricevere eventi tag-push e aggiornare/invalidare cache se GitLab può invocare l'endpoint HTTPS Axon. Segreto webhook distinto dal token API, progetto mittente verificato, payload validato, elaborazione idempotente e audit senza segreti.
 - **Limite webhook:** notifica eventi ma non sostituisce l'API. Serve API per lettura iniziale, refresh dopo eventi eventualmente persi e controllo autorevole quando viene salvato lo snapshot.
 
 **Come verificare il supporto OAuth (senza condividere segreti):**
 
-1. La registrazione di OAuth application da parte degli utenti e il supporto a scope read-only/Authorization Code con PKCE/redirect HTTPS sono stati confermati dall'utente; per la prova usa una app temporanea e non quella definitiva di Axon.
+1. È confermato che gli utenti possono registrare OAuth app e che scope read-only e redirect HTTPS sono ammessi. Il test OAuth è riuscito senza PKCE; il supporto/necessità di PKCE va verificato separatamente con una prova S256 (non dedurre che l'istanza lo supporti o lo rifiuti dal test senza PKCE).
 2. Prendi il GitLab base URL dalla barra del browser; le URL OAuth/API mostrate nella prova assumono gli endpoint standard `/oauth/authorize`, `/oauth/token` e `/api/v4`.
 3. Completa il consenso e i due GET di verifica descritti nella prova pratica. Il successo della richiesta `/api/v4/user` verifica token utente; la lettura del tag verifica lo scope e i permessi sul repository.
 4. Verificare separatamente se la policy consente webhook di tag-push e se il servizio GitLab può raggiungere `https://axon.fmuiapps.com` in ingresso (DNS, firewall/allowlist, TLS). Il fatto che Axon raggiunga GitLab in uscita non garantisce il percorso inverso.
@@ -240,36 +241,37 @@ Questa prova mostra che OAuth funziona per un utente e repository; non sostituis
 
 ### 10.3 Jira — proposta per API e custodia token
 
-- **Foreground:** ogni utente collega il proprio account Jira Cloud. Preferenza: OAuth 2.0 (3LO) se abilitato dagli amministratori Jira, così Axon non custodisce API token personali. Se 3LO non è disponibile e si usano API token Atlassian, conservarli cifrati applicativamente in PostgreSQL con AES-256-GCM (nonce univoco per valore, autenticazione/tag verificato, key version/key id); la chiave di cifratura è separata dal database, iniettata al workload tramite Kubernetes Secret cifrato in etcd e RBAC ristretto. Il valore è mostrato solo al momento dell'inserimento, mai restituito dopo; sono previsti sostituzione e revoca.
+- **Foreground:** OAuth 2.0 (3LO) per Jira Cloud è stato provato dall'utente: autenticazione e `accessible-resources` riusciti. Preferire questo flusso per evitare di custodire API token personali; resta da provare la query JQL e confermare gli scope sui campi richiesti. Se emerge la necessità di API token Atlassian, cifrarli applicativamente in PostgreSQL con AES-256-GCM (nonce univoco per valore, autenticazione/tag verificato, key version/key id); la chiave separata dal database è iniettata al workload tramite Kubernetes Secret cifrato in etcd e RBAC ristretto. Il token è mostrato solo al momento dell'inserimento, mai restituito dopo; sostituzione e revoca supportate.
 - **Background:** token tecnico Jira dedicato alla macro-app, fornito dagli amministratori Jira, con permessi minimi di lettura sugli issue/campi necessari e scadenza registrata. Cifrarlo nello stesso modo se salvato in PostgreSQL; conservare solo metadati non segreti in chiaro. Uso esclusivo per query background e API necessarie; mai loggare token o header di autenticazione.
 - Key version in ogni ciphertext consente rotazione controllata: decifrare con la vecchia chiave e ricifrare con la nuova, verificando prima il backup e senza scrivere segreti nei log. Le API Jira sono chiamate dal backend; i token non arrivano mai al browser.
 - La validazione JQL al momento della configurazione usa il token tecnico della macro-applicazione, come stabilito nella specifica; le query incident foreground usano invece il token personale dell'utente attivo e rispettano i suoi permessi; le query background usano il token tecnico. Ogni contesto richiede permessi Jira minimi. I risultati mostrano fonte/ultimo aggiornamento.
 
 **Verifiche personali Jira (nessuna credenziale in chat):**
 
-1. **OAuth 3LO:** apri Atlassian Developer Console e crea un'integrazione OAuth 2.0 temporanea di test. Aggiungi Jira API e scope di sola lettura; per una prova iniziale usa `read:jira-work` (aggiungi `offline_access` solo se vuoi verificare il refresh token). Registra la callback Postman `https://oauth.pstmn.io/v1/callback` o la callback del client scelto. In Postman imposta Authorization Code, authorize URL `https://auth.atlassian.com/authorize`, token URL `https://auth.atlassian.com/oauth/token`, audience `api.atlassian.com`, Client ID/Secret solo localmente e la callback registrata. Se la creazione/consenso richiede approvazione admin, annota il messaggio. Non condividere Client ID/Secret.
-2. Dopo il consenso, GET `https://api.atlassian.com/oauth/token/accessible-resources` con Bearer token restituisce le risorse accessibili: annota il `cloudId` senza inviare dati sensibili. Poi fai una query GET sul site gateway `https://api.atlassian.com/ex/jira/<cloudId>/rest/api/3/search/jql` con una JQL verificata (URL-encoded) e `fields=summary,components,fixVersions`. `200` con risultati o zero risultati e campi leggibili dimostra che OAuth e gli scope bastano per quel caso. API dal runtime Axon e browser utenti verso Jira sono confermati disponibili.
+1. **OAuth 3LO già verificato:** l'utente ha completato l'autenticazione e `GET https://api.atlassian.com/oauth/token/accessible-resources` con successo. Non serve creare una nuova app per ripetere questi passaggi. Mantieni token e Client Secret solo in Postman/localmente.
+2. **Prova punto 4 — ricerca issue con JQL:** in Postman crea `GET https://api.atlassian.com/ex/jira/<cloudId>/rest/api/3/search/jql`, dove `<cloudId>` è l'id restituito da `accessible-resources`. Nella tab Params aggiungi `jql` con questo filtro già verificato per `tutor-portali`: `project = TUT AND issuetype = Bug AND "component[select list (cascading)]" IN cascadeOption(22178, 22179)`; aggiungi `fields` = `summary,components,fixVersions` e `maxResults` = `5`. Authorization: Bearer Token, usando il token OAuth ottenuto nel test. Premi Send. Postman codifica i parametri, quindi non comporre a mano l'URL-encoding.
+3. **Interpretazione:** `200` significa che token/scope permettono la ricerca; `issues` con elementi mostra i dati letti, mentre `issues: []` significa solo che in quel momento non ci sono issue corrispondenti e la query è stata comunque accettata. `400` indica sintassi/parametri/endpoint da controllare; `401` token/refresh scaduto; `403` scope o permessi insufficienti. Non inviare risposta o dati issue in chat. Se `fields` fallisce, riprova prima con solo `summary` e poi aggiungi `components` e `fixVersions` per individuare il permesso/campo mancante. L'API dal runtime Axon e il browser utenti verso Jira sono confermati disponibili.
 3. **API token utente come fallback:** nella gestione sicurezza del tuo account Atlassian controlla se puoi creare un API token scoped, quali scope e scadenze offre la UI e se il token può essere revocato. Se vuoi verificarne l'uso, crea un token temporaneo con il minimo scope read-only, testalo in Postman con Basic Auth (email Atlassian + token) su una richiesta di sola lettura, poi revocalo. Non riusare token esistenti e non copiarli in chat.
 4. **Background:** è confermato che un account tecnico dedicato è ammesso. Quando gli amministratori lo predisporranno, verificare con quell'account accesso in sola lettura a `TUT`, issue Bug, componenti/versioni necessari, tipo/scadenza token e procedura di rotazione.
 5. **JQL:** la verifica iniziale via Jira API usa il token tecnico della macro-app; le query foreground usano l'identità/token utente e il background il token tecnico. Le JQL già verificate dall'utente non vanno ricopiate o modificate.
 6. **Cifratura:** l'utente approva la proposta di cifratura applicativa dei token in PostgreSQL con chiave separata fornita al backend via Kubernetes Secret cifrato in etcd e RBAC ristretto. Resta un controllo tecnico di implementazione/rotazione, non un punto di approvazione architetturale.
 
-Dopo la prova, riportami solo: 3LO creabile sì/no, autorizzazione Jira riuscita sì/no, query read-only riuscita sì/no, token scoped disponibile sì/no e scadenze offerte. Non riportare token, secret, email personali o dati degli issue.
+Dopo la prova JQL, riportami solo codice HTTP e se hai ottenuto issue/campi o lista vuota; non riportare token, secret, email personali o dati degli issue. La disponibilità degli API token scoped e le relative scadenze si possono verificare separatamente nella pagina sicurezza dell'account Atlassian, senza creare o condividere credenziali se non necessario.
 
 ### 10.4 Informazioni di dominio/MVP richieste
 
-Le decisioni raccolte sono riportate come approvate dall'utente; l'unico dettaglio di modifica Release ancora da chiarire è la base.
+Le decisioni raccolte sono approvate dall'utente; la Release di base è modificabile finché la Release resta `PIANIFICATO` e si congela al passaggio a `IN CORSO`.
 
 1. **Dipendenze — approvato:** escluse dal pilota Tutor, da considerare dopo.
 2. **Ownership — approvato:** esclusa dal pilota Tutor.
 3. **Bootstrap GitLab — approvato:** consentire il bootstrap manuale dello snapshot, marcandone chiaramente fonte e data e registrando l'autore; non rappresentarlo come verifica live GitLab. Gli altri tag potranno poi essere letti dall'integrazione quando sarà disponibile.
 4. **Completamento — approvato:** il Team Leader registra la promozione al target e poi compie esplicitamente l'azione di completamento; nessun completamento automatico.
-5. **Modifiche Release — approvato in parte:** la versione SemVer è immutabile. Componenti inclusi e tag dei componenti possono essere aggiunti/rimossi/modificati solo finché lo stato è `PIANIFICATO`; quando passa a `IN CORSO` o oltre, snapshot e componenti sono congelati. Ogni modifica pre-avvio deve essere auditata. **Da chiarire:** la Release di base può essere cambiata mentre la Release è ancora `PIANIFICATO`? Quali campi descrittivi sono modificabili? Il target segue la regola già concordata: può essere esteso dopo il completamento e questo riporta lo stato a `IN CORSO`.
+5. **Modifiche Release — approvato:** la versione SemVer è immutabile. Release di base, componenti inclusi e tag possono essere modificati solo finché lo stato è `PIANIFICATO`; quando passa a `IN CORSO` o oltre, base e snapshot sono congelati. Ogni modifica pre-avvio deve essere auditata. Restano da chiarire solo eventuali campi descrittivi modificabili. Il target segue la regola già concordata: può essere esteso dopo il completamento e questo riporta lo stato a `IN CORSO`.
 6. **Promozioni — approvato:** una sola registrazione per ambiente per Release; non si creano eventi duplicati dello stesso ambiente. Se serve un nuovo ciclo di rilascio/redeploy, va chiarito il processo senza introdurre stati separati per promozione.
 
 ### 10.5 Parametri runtime: stato e dati da raccogliere più avanti
 
-**Confermati:** namespace `tutor`; Nginx Ingress (`ingressClassName: nginx`), ClusterIssuer disponibile e TLS; domini Axon/Keycloak definiti; CD pubblica le immagini e il cluster le scarica con il pull secret già esistente; Helm è lo strumento desiderato per i deployment; una replica per workload inizialmente; Quarkus espone già endpoint health; PostgreSQL e relative procedure operative sono dei DBA; Secret cifrati in etcd; rete Axon→GitLab/Jira raggiungibile dai runtime e Jira direttamente; browser utenti raggiunge GitLab e Jira.
+**Confermati:** namespace `tutor`; Nginx Ingress (`ingressClassName: nginx`), ClusterIssuer disponibile e TLS; domini Axon/Keycloak definiti; CD pubblica le immagini e il cluster le scarica con il pull secret già esistente; Helm è lo strumento desiderato, ma l'automazione CD per Axon è rinviata e i primi deployment saranno manuali; una replica per workload inizialmente; Quarkus espone già endpoint health; PostgreSQL e relative procedure operative sono dei DBA; Secret cifrati in etcd; rete Axon→GitLab/Jira raggiungibile dai runtime e Jira direttamente; browser utenti raggiunge GitLab e Jira.
 
 L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: ImplementationSpecific`, Nginx e rewrite regex verso un Service `http`, TLS su secret. Per Axon propongo di non copiare le regole CORS `localhost`/IP del Tutor esistente: usare un solo host `axon.fmuiapps.com`, Angular su `/` e API Quarkus su `/api` per mantenere same-origin e non richiedere CORS. `auth.axon.fmuiapps.com` resta separato per Keycloak. Path/porte e necessità di rewrite si definiscono col chart, evitando rewrite se i servizi possono esporre direttamente i path previsti.
 
@@ -277,7 +279,7 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 
 1. **Ingress/TLS:** nome effettivo del ClusterIssuer, Service/porte Angular e Quarkus, path finali, redirect HTTP→HTTPS, annotazioni richieste e secret TLS creato dal controller. Confermare se Keycloak ha un Ingress/release separato.
 2. **Registry/immagini:** confermare nome immagini, propongo `.../tutor-be/axon-api` e `.../tutor-fe/axon-web`; la build può pubblicare sia tag versione/codice sia `latest`, ma il chart Helm dovrebbe fissare il tag immutabile della release (o digest), non `latest`. Pull secret esistente: annotare solo il nome Kubernetes, non il valore.
-3. **CD/Helm:** indicare repo/percorso chart e come CD seleziona values/namespace/tag immagine. La richiesta di “riferimento pipeline” intendeva sapere dove il CD prende il chart/values e quale versione applica, non chiedere di cambiare il processo aziendale. Raccogliere poi strategia di rollout/rollback.
+3. **Deployment manuale/Helm:** l'automazione CD per Axon è rinviata. Prima del deployment definire come il team esegue manualmente Helm install/upgrade e rollback, da quale repository/versione chart e con quali `values`/tag immagine; i parametri dettagliati si possono concordare quando si prepara il primo ambiente.
 4. **Repliche:** partire da 1 replica come indicato; decidere aumento dopo test di carico/affidabilità. Tenere Liquibase all'avvio Quarkus e changeset compatibili con rollout.
 5. **Probes:** endpoint health Quarkus già disponibili. In fase di chart scegliere path/porta e `initialDelaySeconds`, `periodSeconds`, `timeoutSeconds`, `failureThreshold`/`successThreshold`; per Angular definire un endpoint HTTP di readiness/startup. Come suggerito, i numeri sono rinviati finché non si dimensiona il deployment.
 6. **CPU/memoria:** `requests`/`limits` e autoscaling rinviati a dopo il primo test, come indicato; servono prima del deployment stabile/prod, non per completare l'analisi corrente.
@@ -286,18 +288,18 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 9. **Rete/monitoring:** allowlist/route sono in carico ai sistemisti. Logging, metriche, tracing e regole di redazione restano da definire più avanti, prima del deployment stabile, come indicato.
 10. **SMTP:** le impostazioni esistono già; i valori si inseriscono nel Secret concordato e si verifica connessione dal pod in ambiente. La proposta applicativa è nel §10.6.
 
-### 10.6 SMTP e reminder — proposta da validare
+### 10.6 SMTP e reminder — proposta approvata
 
 - Quarkus invia email dal backend tramite SMTP aziendale; configurazione non segreta (host, porta, modalità TLS, mittente) in ConfigMap/Helm values non sensibili e credenziali in Kubernetes Secret. Mai in Angular, Git, log o immagini.
 - TLS obbligatorio con validazione del certificato. Preferenza per STARTTLS con verifica obbligatoria se è il profilo fornito dai sistemisti; se le impostazioni già in possesso prevedono TLS implicito, usare quello senza downgrade. Non disabilitare la verifica TLS per risolvere problemi di certificato.
 - Il mittente è un indirizzo approvato dai sistemisti; retry con backoff solo per errori transitori. Salvare audit di invio (destinatari, template/tipo, timestamp, esito) senza credenziali né token Jira.
 - Reminder: job giornaliero backend che individua i token tecnici in scadenza tra sette giorni; crea notifica in-app e invia email a tutti gli utenti associati alla macro-applicazione. Usare vincolo/idempotency key per evitare duplicati; con più repliche, esecuzione schedulata protetta da lock DB/outbox. La singola replica iniziale non cambia il requisito di idempotenza.
-- **Da validare:** preferisci l'invio in una finestra giornaliera configurabile (es. orario lavorativo locale) o un invio esattamente a 7×24 ore dalla scadenza? La specifica attuale dice “sette giorni prima”; proposta: controllare ogni giorno a un orario configurato e inviare una sola notifica nella data di scadenza meno sette giorni, con fuso orario esplicito.
+- La proposta è approvata: controllare ogni giorno a un orario configurato e inviare una sola notifica nella data di scadenza meno sette giorni, con fuso orario esplicito. L'orario e il fuso si configureranno per ambiente durante il deployment.
 
 ## 11. Prossimi passi proposti
 
-1. Validare o modificare le proposte Keycloak/OIDC (§10.1), GitLab/webhook (§10.2) e Jira/token (§10.3).
-2. Rispondere alle sei decisioni di dominio/MVP (§10.4).
-3. Raccogliere la checklist runtime (§10.5) dai referenti CD/Kubernetes/DBA; per i dati già noti, marcarli come confermati e non richiederli nuovamente.
-4. Consolidare le risposte nella specifica MVP e nell'architettura tecnica decisionale.
-5. Solo dopo l'approvazione congiunta dell'analisi e dei contratti di integrazione, iniziare il coding.
+1. Completare la prova Jira della ricerca JQL §10.3 e, se non già fatto, verificare la lettura GitLab dei tag e il supporto PKCE/webhook §10.2.
+2. Definire i soli dettagli di dominio ancora aperti: campi descrittivi modificabili e ordine/promozioni ambienti, se necessario.
+3. Confermare se per i primi deploy manuali Axon userà Helm con un chart nel repository Axon; automazione CD rimandata.
+4. Raccogliere i dettagli runtime (§10.5) in fase di preparazione deployment senza anticipare dimensionamenti/procedure prematuri.
+5. Consolidare le decisioni approvate nella specifica MVP e nell'architettura tecnica prima del coding.

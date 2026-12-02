@@ -29,7 +29,7 @@ Regole di dominio condivise per il pilota:
 2. Una Release usa SemVer (`MAJOR.MINOR.PATCH`), scelto da chi la crea; la versione SemVer della Release è immutabile.
 3. Una Release contiene lo snapshot completo dei componenti e dei relativi tag e può avere una Release di base esplicita.
 4. La differenza tra Release è calcolata rispetto alla base selezionata, non automaticamente rispetto alla Release SemVer più recente.
-5. Componenti inclusi e tag sono modificabili solo finché la Release è `PIANIFICATO`; passando a `IN CORSO` o successivo, lo snapshot è congelato. Le modifiche pre-avvio sono auditabili.
+5. La versione SemVer è immutabile. Release di base, componenti inclusi e tag sono modificabili solo finché la Release è `PIANIFICATO`; passando a `IN CORSO` o successivo, base e snapshot sono congelati. Le modifiche pre-avvio sono auditabili.
 6. Le promozioni sono registrate manualmente dal Team Leader, senza allegare evidenze; per ogni Release ogni ambiente può essere registrato una sola volta.
 7. Dopo la promozione al target, è il Team Leader a marcare esplicitamente la Release `COMPLETATO`.
 8. Lo stato è uno solo per la Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`.
@@ -86,7 +86,7 @@ I tag del manifest sono stati verificati dall'utente; questa sessione non li ha 
 - **A-07** — Alla creazione, lo stato è `PIANIFICATO` anche quando il target selezionato è `PRODUZIONE`.
 - **A-08** — La creazione o la modifica della Release non avvia pipeline o deployment.
 - **A-09** — La versione SemVer di una Release è univoca all'interno della macro-applicazione e non può essere modificata dopo la creazione.
-- **A-10** — Finché la Release è `PIANIFICATO`, Developer/Team Leader autorizzati possono modificare componenti inclusi e tag; ogni modifica registra autore e timestamp. Da `IN CORSO` in poi lo snapshot è bloccato.
+- **A-10** — Finché la Release è `PIANIFICATO`, Developer/Team Leader autorizzati possono modificare base, componenti inclusi e tag; ogni modifica registra autore e timestamp. Da `IN CORSO` in poi base e snapshot sono bloccati.
 - **A-11** — Dipendenze e ownership dei componenti non sono richieste nel pilota Tutor.
 
 ## 4. Scenario B — Bug fix indipendente con Release di base
