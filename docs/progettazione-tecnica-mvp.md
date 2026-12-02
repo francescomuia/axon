@@ -222,7 +222,7 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 | Entità logica | Responsabilità e vincoli da rappresentare |
 |---|---|
 | `macro_application` | Identificativo e dati essenziali della macro-app; il creatore diventa primo membro. |
-| Membership utente–macro-app | Keycloak è la fonte; gruppi specifici per macro-app rappresentano sia membership sia ruolo `DEVELOPER`/`TEAM_LEADER`. `AXON_ADMIN` li gestisce dall'interfaccia Axon. Restano da definire struttura/nomi dei gruppi, mapping nei claim e cache locale eventuale. |
+| Membership utente–macro-app | Keycloak è la fonte; gruppi distinti per ruolo sotto ciascuna macro-app rappresentano membership `DEVELOPER` o `TEAM_LEADER`. `AXON_ADMIN` li gestisce dall'interfaccia Axon. Restano da definire nomi/path, mapping nei claim e cache locale eventuale. |
 | `component` | Nome e repository GitLab, collegamento alla macro-app, JQL facoltativa; dipendenze/ownership fuori dallo scope Tutor. |
 | `environment` | Ambienti configurati manualmente per una singola macro-app; nessun ordine rigido implicito. |
 | `release` | Macro-app, SemVer univoca, base opzionale, target corrente, stato globale, note facoltative, autore e tempi di audit. La versione è immutabile; note/base/snapshot modificabili solo in `PIANIFICATO`. |
@@ -278,7 +278,7 @@ Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. 
 
 ### Modello dei ruoli scoped alle macro-app
 
-**Decisione raccolta:** gruppi Keycloak per macro-app, con il ruolo incluso nello scope della membership. In termini concettuali, un utente può essere `DEVELOPER` per una macro-app e `TEAM_LEADER` per un'altra; Team Leader eredita i permessi Developer nella propria macro-app. Non è stata scelta la struttura tecnica precisa (gruppi distinti o gerarchici, nomi/path, claim group o role mapping).
+**Decisioni raccolte:** per ogni macro-app, gruppi Keycloak distinti per ruolo (Developer e Team Leader), così lo stesso utente può avere ruoli diversi su macro-app diverse. Axon applica a Team Leader i permessi Developer nella medesima macro-app senza richiedere membership duplicata nel gruppo Developer. Restano da definire convenzione nomi/path dei gruppi e mapping nei claim (group o role mapping).
 
 Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la direzione selezionata, perché renderebbe il livello Team Leader uguale in tutte le macro-app a cui l'utente appartiene.
 
@@ -387,12 +387,13 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
 | T-16 | Gate GitLab callback | Direzione server-side approvata; PKCE e lettura tag verificati, non il callback/backend custody | Verificare client OAuth, redirect HTTPS, PKCE, necessità del client secret, refresh e revoca prima di implementare il flusso server-side. |
 | T-17 | Client Keycloak Admin API | Decisione raccolta: client separati; catalogo modifica gruppi, integrazioni legge membership/recapiti | Verificare con i sistemisti i privilegi minimi effettivamente supportati dalla configurazione Keycloak; mai concedere `realm-admin` per comodità. |
+| T-18 | Struttura gruppi ruolo | Decisione raccolta: gruppi distinti Developer/Team Leader per macro-app; ereditarietà dei permessi Team Leader calcolata da Axon | Concordare nomi/path e claim mapping con i sistemisti; verificare payload token e strategia di aggiornamento claim dopo modifiche membership. |
 
 ## 11. Criterio di approvazione
 
 La progettazione è pronta per il coding quando:
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17;
+1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-18;
 2. i gate T-08 Jira 3LO e T-16 callback GitLab backend sono superati, oppure è stata concordata un'alternativa per il rispettivo flusso;
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
