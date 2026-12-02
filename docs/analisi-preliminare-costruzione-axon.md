@@ -1,6 +1,6 @@
 # Analisi preliminare per la costruzione di Axon
 
-**Stato:** analisi in corso. Stack, piattaforma, SMTP, Keycloak, domini e decisioni MVP sono stati indicati/approvati. OAuth GitLab è riuscito senza PKCE; il supporto PKCE resta da provare. Jira OAuth e accesso alle risorse sono riusciti; resta la prova di ricerca JQL. Automazione del deployment Axon rinviata; prima fase con deployment manuali.
+**Stato:** analisi in corso. Stack, piattaforma, SMTP, Keycloak, domini e decisioni MVP sono stati indicati/approvati. OAuth GitLab è riuscito senza PKCE; PKCE resta da provare perché Postman non espone l'opzione. Jira OAuth, accesso alle risorse e query JQL sono riusciti (`HTTP 200`, risultati presenti). Automazione del deployment Axon rinviata; prima fase con deployment manuali.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
@@ -237,11 +237,37 @@ Restano dettagli implementativi da definire durante l'architettura: client ID, r
 
 Questa prova mostra che OAuth funziona per un utente e repository; non sostituisce la verifica di webhook o rete pod→GitLab. Per il webhook chiedere supporto evento tag-push e testare GitLab→Axon dopo che l'endpoint sarà deployato.
 
-**Informazioni da riportare:** esito `/api/v4/user`, esito lettura tag, PKCE sì/no, browser utente raggiunge GitLab sì/no, tag webhook supportato e raggiungibilità GitLab→Axon sì/no.
+**PKCE se Postman non espone l'opzione:**
+
+1. Crea un'app OAuth temporanea con redirect URI esatta `http://localhost:8765/callback`, scope read-only e, se consentito, client pubblico/non-confidential. Non riusare il client di produzione.
+2. Sul tuo PC con Python 3 genera localmente verifier, challenge e URL di autorizzazione (non inviare i valori a nessuno):
+
+```python
+from urllib.parse import urlencode
+import base64, hashlib, secrets
+base = input("GitLab base URL: ").rstrip("/")
+client_id = input("Client ID: ")
+redirect = "http://localhost:8765/callback"
+verifier = secrets.token_urlsafe(64)
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+state = secrets.token_urlsafe(24)
+params = {"client_id": client_id, "redirect_uri": redirect, "response_type": "code",
+          "scope": "read_api read_repository", "state": state,
+          "code_challenge": challenge, "code_challenge_method": "S256"}
+print("CODE_VERIFIER (keep local):", verifier)
+print("STATE (keep local):", state)
+print("OPEN THIS URL:", base + "/oauth/authorize?" + urlencode(params))
+```
+
+3. Apri nel browser la URL stampata, autentica GitLab e approva. Il browser tenterà il redirect a localhost; anche se non c'è un server locale e mostra una pagina di connessione fallita, la barra URL contiene `code` e `state`. Controlla che `state` sia quello stampato e copia il `code` solo localmente.
+4. In Postman crea `POST <GITLAB_BASE_URL>/oauth/token`, Body → `x-www-form-urlencoded`: `client_id`, `grant_type=authorization_code`, `code` copiato, `redirect_uri=http://localhost:8765/callback`, `code_verifier` stampato. Se l'app è confidential aggiungi il `client_secret` solo in Postman. Un token response HTTP 200 dimostra che il server ha accettato il PKCE verifier; non mostrare/salvare il token in una richiesta condivisa.
+5. Se vuoi completare il test API, usa il token localmente come Bearer su `GET <GITLAB_BASE_URL>/api/v4/user`; poi revoca l'app/token temporanei. Non condividere URL completa con `code`, verifier, state o token.
+
+**Informazioni da riportare:** esito `/api/v4/user`, esito lettura tag se provata, PKCE sì/no e status HTTP, webhook tag-push supportato e raggiungibilità GitLab→Axon sì/no.
 
 ### 10.3 Jira — proposta per API e custodia token
 
-- **Foreground:** OAuth 2.0 (3LO) per Jira Cloud è stato provato dall'utente: autenticazione e `accessible-resources` riusciti. Preferire questo flusso per evitare di custodire API token personali; resta da provare la query JQL e confermare gli scope sui campi richiesti. Se emerge la necessità di API token Atlassian, cifrarli applicativamente in PostgreSQL con AES-256-GCM (nonce univoco per valore, autenticazione/tag verificato, key version/key id); la chiave separata dal database è iniettata al workload tramite Kubernetes Secret cifrato in etcd e RBAC ristretto. Il token è mostrato solo al momento dell'inserimento, mai restituito dopo; sostituzione e revoca supportate.
+- **Foreground:** OAuth 2.0 (3LO) per Jira Cloud è stato provato dall'utente: autenticazione, `accessible-resources` e ricerca JQL riusciti; la query ha restituito `HTTP 200` e risultati. Preferire questo flusso per evitare di custodire API token personali. Se emerge la necessità di API token Atlassian, cifrarli applicativamente in PostgreSQL con AES-256-GCM (nonce univoco per valore, autenticazione/tag verificato, key version/key id); la chiave separata dal database è iniettata al workload tramite Kubernetes Secret cifrato in etcd e RBAC ristretto. Il token è mostrato solo al momento dell'inserimento, mai restituito dopo; sostituzione e revoca supportate.
 - **Background:** token tecnico Jira dedicato alla macro-app, fornito dagli amministratori Jira, con permessi minimi di lettura sugli issue/campi necessari e scadenza registrata. Cifrarlo nello stesso modo se salvato in PostgreSQL; conservare solo metadati non segreti in chiaro. Uso esclusivo per query background e API necessarie; mai loggare token o header di autenticazione.
 - Key version in ogni ciphertext consente rotazione controllata: decifrare con la vecchia chiave e ricifrare con la nuova, verificando prima il backup e senza scrivere segreti nei log. Le API Jira sono chiamate dal backend; i token non arrivano mai al browser.
 - La validazione JQL al momento della configurazione usa il token tecnico della macro-applicazione, come stabilito nella specifica; le query incident foreground usano invece il token personale dell'utente attivo e rispettano i suoi permessi; le query background usano il token tecnico. Ogni contesto richiede permessi Jira minimi. I risultati mostrano fonte/ultimo aggiornamento.
@@ -256,7 +282,7 @@ Questa prova mostra che OAuth funziona per un utente e repository; non sostituis
 5. **JQL:** la verifica iniziale via Jira API usa il token tecnico della macro-app; le query foreground usano l'identità/token utente e il background il token tecnico. Le JQL già verificate dall'utente non vanno ricopiate o modificate.
 6. **Cifratura:** l'utente approva la proposta di cifratura applicativa dei token in PostgreSQL con chiave separata fornita al backend via Kubernetes Secret cifrato in etcd e RBAC ristretto. Resta un controllo tecnico di implementazione/rotazione, non un punto di approvazione architetturale.
 
-Dopo la prova JQL, riportami solo codice HTTP e se hai ottenuto issue/campi o lista vuota; non riportare token, secret, email personali o dati degli issue. La disponibilità degli API token scoped e le relative scadenze si possono verificare separatamente nella pagina sicurezza dell'account Atlassian, senza creare o condividere credenziali se non necessario.
+La prova JQL è stata eseguita con `HTTP 200` e risultati presenti. Non registrare i dati delle issue nel documento. La disponibilità degli API token scoped e le relative scadenze si possono verificare separatamente nella pagina sicurezza dell'account Atlassian, senza creare o condividere credenziali se non necessario.
 
 ### 10.4 Informazioni di dominio/MVP richieste
 
@@ -298,8 +324,9 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 
 ## 11. Prossimi passi proposti
 
-1. Completare la prova Jira della ricerca JQL §10.3 e, se non già fatto, verificare la lettura GitLab dei tag e il supporto PKCE/webhook §10.2.
-2. Definire i soli dettagli di dominio ancora aperti: campi descrittivi modificabili e ordine/promozioni ambienti, se necessario.
-3. Confermare se per i primi deploy manuali Axon userà Helm con un chart nel repository Axon; automazione CD rimandata.
+1. Completare la prova PKCE GitLab §10.2 (Postman attuale non espone il controllo) e verificare, se non già fatto, la lettura API dei tag e il webhook tag-push.
+2. La ricerca Jira OAuth/JQL è stata verificata con `HTTP 200` e risultati; non richiede ulteriori prove per questo caso.
+3. Definire i soli dettagli di dominio ancora aperti: campi descrittivi modificabili e ordine/promozioni ambienti, se necessario.
+4. Confermare se per i primi deploy manuali Axon userà Helm con un chart nel repository Axon; automazione CD rimandata.
 4. Raccogliere i dettagli runtime (§10.5) in fase di preparazione deployment senza anticipare dimensionamenti/procedure prematuri.
 5. Consolidare le decisioni approvate nella specifica MVP e nell'architettura tecnica prima del coding.
