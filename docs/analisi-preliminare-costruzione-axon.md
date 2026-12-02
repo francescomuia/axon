@@ -1,6 +1,6 @@
 # Analisi preliminare per la costruzione di Axon
 
-**Stato:** analisi in corso. Stack, deploy, database, Liquibase all'avvio, SMTP, Keycloak dedicato e cifratura dei Kubernetes Secret in etcd sono stati indicati dall'utente. Dominio Axon e URL Keycloak definiti; le proposte per IdP, token GitLab/Jira e decisioni residue MVP sono in attesa di validazione dell'utente.
+**Stato:** analisi in corso. Stack, deploy, database, Liquibase all'avvio, SMTP, Keycloak dedicato, cifratura dei Kubernetes Secret in etcd e domini sono stati indicati dall'utente. La proposta Keycloak/OIDC è approvata; restano da validare modalità OAuth GitLab, autenticazione Jira e alcuni dettagli di dominio/MVP.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
@@ -40,7 +40,7 @@ Il manifest Tutor già concordato (Release `1.0.0`, senza base, target `TEST`) �
 | Creatore della macro-applicazione | Configura il token tecnico Jira e la relativa scadenza | Se il ruolo è distinto o coincide con un ruolo già esistente |
 | Amministratori Jira | Forniscono il token tecnico | Canale aziendale sicuro per consegna e rotazione |
 
-Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. È previsto un Keycloak dedicato ad Axon e amministrato dal team Axon; la proposta di realm, client OIDC, gruppi e provisioning è descritta nel §10.1 ed è in attesa di validazione.
+Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. È previsto un Keycloak dedicato ad Axon e amministrato dal team Axon; la proposta architetturale OIDC è stata approvata e i dettagli implementativi sono nel §10.1.
 
 ## 4. Modello concettuale
 
@@ -63,8 +63,9 @@ Il controllo dei permessi deve essere applicato dal server, non soltanto nascost
 4. Lo snapshot è completo; il confronto usa esclusivamente la base selezionata e confronta i tag come stringhe, senza ordinarli numericamente.
 5. Lo stato è uno solo per la Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`.
 6. Il completamento è relativo al target corrente; non richiede la produzione. Se si aggiunge un target dopo il completamento, la Release torna `IN CORSO`.
-7. Solo il Team Leader registra una promozione; autore e timestamp sono generati dal sistema; nessuna evidenza è richiesta.
-8. Axon registra il dato operativo ma non avvia o modifica pipeline/deployment.
+7. Solo il Team Leader registra una promozione; autore e timestamp sono generati dal sistema; nessuna evidenza è richiesta. Per una Release è consentita una sola registrazione per ambiente.
+8. La versione SemVer della Release è immutabile. Componenti inclusi e tag sono modificabili solo in stato `PIANIFICATO`; da `IN CORSO` in poi lo snapshot è congelato. Le modifiche pre-avvio sono auditabili.
+9. Axon registra il dato operativo ma non avvia o modifica pipeline/deployment.
 
 ### Questioni di dominio da decidere
 
@@ -196,63 +197,80 @@ Le impostazioni SMTP sono già disponibili all'utente; le credenziali effettive 
 
 ### 10.1 Keycloak/OIDC — proposta
 
-La proposta iniziale è la seguente, **non ancora approvata**:
+La proposta, ora **approvata dall'utente a livello architetturale**, è:
 
-- Keycloak dedicato ad Axon all'URL `https://auth.axon.fmuiapps.com`, con realm dedicato `axon` (se per “istanza dedicata” intendi un cluster Keycloak separato, lo si può predisporre; per il deployment iniziale il realm isolato riduce l'onere operativo).
-- Angular usa OIDC Authorization Code con PKCE come client pubblico, redirect URI e origin rigidamente limitati ai domini Axon; nessun client secret nel browser.
-- Quarkus è resource server OIDC e valida issuer, audience, firma e ruoli su ogni API; non si affida ai controlli di visibilità Angular.
-- Due ruoli applicativi: `DEVELOPER` e `TEAM_LEADER`; il secondo include i permessi del primo e può registrare promozioni/completamento. Ruolo separato `AXON_ADMIN` per amministrare utenti/configurazione, senza concedere automaticamente il ruolo Team Leader.
-- Membership e ruolo sono assegnati nel realm (gruppi di team e ruolo macro-app, oppure ruoli per utente nella prima versione). Provisioning iniziale manuale da parte degli amministratori Axon; niente auto-registrazione pubblica.
-- Configurazione realm/client/ruoli versionata o esportata in modo riproducibile; account amministrativi nominativi, MFA per gli amministratori e backup/restore gestiti dal team Axon.
+- Istanza/deployment Keycloak dedicata ad Axon, URL `https://auth.axon.fmuiapps.com`, realm `axon`, nel namespace `tutor` salvo vincoli infrastrutturali.
+- Angular usa OIDC Authorization Code con PKCE come client pubblico; redirect URI e origin sono limitati ad `https://axon.fmuiapps.com`; nessun client secret nel browser.
+- Quarkus opera come resource server OIDC e valida issuer, audience, firma e ruoli su ogni API; i controlli Angular sono solo presentazionali.
+- Ruoli: `DEVELOPER`, `TEAM_LEADER` (include i permessi Developer e può registrare promozioni/completamento) e `AXON_ADMIN` (gestione utenti/configurazione, senza Team Leader implicito).
+- Provisioning iniziale manuale, senza auto-registrazione pubblica; gruppi Keycloak assegnano i ruoli applicativi. Gli account amministrativi sono nominativi, MFA abilitata per amministratori, configurazione realm/client esportabile e backup/aggiornamenti in carico al team Axon.
 
-**Da validare:** preferisci Keycloak con realm isolato `axon` nell'istanza dedicata o un deployment/cluster Keycloak separato? Confermi i tre ruoli e provisioning manuale iniziale? I due URL sono raggiunti via HTTPS anche se forniti inizialmente come link HTTP.
+Restano dettagli implementativi da definire durante l'architettura: client ID, redirect URI di sviluppo e produzione, URL issuer/realm, mapping claim ruoli e modalità di backup/aggiornamento. I domini forniti in HTTP saranno pubblicati in HTTPS tramite TLS/ClusterIssuer.
 
 ### 10.2 GitLab — API, token e webhook
 
-Proposta:
+**Accessibilità:** GitLab sarà raggiungibile dall'app Axon una volta eseguita nel cluster/ambiente Axon; non lo sarà dalle workstation locali degli sviluppatori. In locale si svilupperà contro un adapter/mock, con test d'integrazione live eseguiti dall'ambiente Axon. Attenzione: se si sceglie OAuth per il token utente, il browser dell'utente deve poter aprire la pagina GitLab e completare il redirect/login. Va quindi verificato l'accesso browser-to-GitLab degli utenti da rete/VPN aziendale; il solo accesso dal pod Axon non basta per un flusso OAuth interattivo.
 
-- **Foreground:** ogni utente autorizza Axon con la propria identità GitLab (preferibilmente OAuth/OIDC Authorization Code con PKCE, se l'istanza GitLab aziendale lo consente); niente token personale inserito in chiaro nei form se il flusso OAuth è disponibile. In alternativa, token personale read-only cifrato nel vault applicativo secondo la strategia Jira §10.3.
-- **Background:** non introdurre subito un token di servizio se non ci sono job che devono leggere GitLab senza un utente attivo. Quando serve sincronizzazione programmata, usare un service/project/group access token dedicato, con permesso minimo di lettura API/repository e scadenza/rotazione registrate. Non usare un token personale di un dipendente come identità tecnica.
-- **Webhook:** sì, può essere utile per ricevere eventi di creazione/eliminazione tag e aggiornare o invalidare la cache Axon quasi in tempo reale, se la versione/configurazione GitLab emette l'evento tag-push richiesto e può raggiungere un endpoint HTTPS Axon. Validare il secret del webhook, limitare l'endpoint, verificare i progetti attesi e rendere l'elaborazione idempotente.
-- Il webhook **non sostituisce l'API**: serve una lettura iniziale dell'elenco tag, una nuova lettura per recuperare lo stato completo dopo eventi mancati e una verifica autorevole del tag al momento della creazione dello snapshot. La Release salva il tag come stringa e lo snapshot resta riproducibile anche se in seguito il tag sparisce.
+**Proposta:**
 
-**Da validare:** la vostra istanza GitLab supporta OAuth per l'applicazione e webhook di tag-push? Il runner/servizio GitLab può raggiungere `https://axon.fmuiapps.com`? Gli eventi webhook possono arrivare direttamente a questo endpoint, oppure è richiesta una allowlist/rete interna? Preferite token utente OAuth oppure token personale read-only se OAuth non è disponibile?
+- **Foreground:** OAuth utente GitLab, se supportato e accessibile agli utenti; il token OAuth delegato viene usato dal backend per leggere i tag secondo i permessi personali. Se OAuth non è abilitabile o il browser non raggiunge GitLab, usare un token personale read-only per utente, cifrato in Axon come descritto per Jira §10.3. L'utente non incolla token in chat.
+- **Background:** nessun token di servizio finché non ci sono job schedulati che richiedono accesso indipendente dall'utente. In tal caso, token project/group access dedicato read-only, con permessi minimi, scadenza e rotazione.
+- **Webhook:** usarlo per ricevere eventi tag-push e aggiornare/invalidare cache se GitLab può invocare l'endpoint HTTPS Axon. Segreto webhook distinto dal token API, progetto mittente verificato, payload validato, elaborazione idempotente e audit senza segreti.
+- **Limite webhook:** notifica eventi ma non sostituisce l'API. Serve API per lettura iniziale, refresh dopo eventi eventualmente persi e controllo autorevole quando viene salvato lo snapshot.
+
+**Come verificare il supporto OAuth (senza condividere segreti):**
+
+1. Chiedere al GitLab administrator la versione/edizione dell'istanza e se la creazione di OAuth application è abilitata per utenti o solo amministratori.
+2. Nell'interfaccia GitLab verificare se è disponibile la registrazione di un OAuth application (di solito nelle impostazioni profilo/applications o nell'Admin Area, secondo versione e policy). Non creare/configurare un'app di produzione senza coordinarsi con l'amministratore.
+3. Chiedere se l'istanza consente scope read-only necessari per elencare repository e tag (in genere `read_api`, eventualmente `read_repository`), il flusso Authorization Code con PKCE e redirect URI HTTPS. Verificare anche policy di scadenza/revoca dei token.
+4. Con un'app di test e un repository di prova, effettuare consenso/login e chiamare la GitLab API di lettura tag con un utente autorizzato; verificare che un utente senza accesso al repository non riceva dati.
+5. Verificare separatamente se la policy consente webhook di tag-push e se il servizio GitLab può raggiungere `https://axon.fmuiapps.com` in ingresso (DNS, firewall/allowlist, TLS). Il fatto che Axon raggiunga GitLab in uscita non garantisce il percorso inverso.
+
+**Informazioni da riportare:** versione/edizione GitLab, OAuth apps abilitate sì/no e da chi, scope consentiti, PKCE supportato/policy, browser utente raggiunge GitLab sì/no, tag webhook supportato e raggiungibilità GitLab→Axon sì/no.
 
 ### 10.3 Jira — proposta per API e custodia token
 
 - **Foreground:** ogni utente collega il proprio account Jira Cloud. Preferenza: OAuth 2.0 (3LO) se abilitato dagli amministratori Jira, così Axon non custodisce API token personali. Se 3LO non è disponibile e si usano API token Atlassian, conservarli cifrati applicativamente in PostgreSQL con AES-256-GCM (nonce univoco per valore, autenticazione/tag verificato, key version/key id); la chiave di cifratura è separata dal database, iniettata al workload tramite Kubernetes Secret cifrato in etcd e RBAC ristretto. Il valore è mostrato solo al momento dell'inserimento, mai restituito dopo; sono previsti sostituzione e revoca.
 - **Background:** token tecnico Jira dedicato alla macro-app, fornito dagli amministratori Jira, con permessi minimi di lettura sugli issue/campi necessari e scadenza registrata. Cifrarlo nello stesso modo se salvato in PostgreSQL; conservare solo metadati non segreti in chiaro. Uso esclusivo per query background e API necessarie; mai loggare token o header di autenticazione.
 - Key version in ogni ciphertext consente rotazione controllata: decifrare con la vecchia chiave e ricifrare con la nuova, verificando prima il backup e senza scrivere segreti nei log. Le API Jira sono chiamate dal backend; i token non arrivano mai al browser.
-- La validazione JQL e la lettura incident usano l'identità/contesto previsto (utente foreground per la query foreground; token tecnico nel background), con permessi Jira minimi. La query rimane quella del componente, e i risultati mostrano fonte/ultimo aggiornamento.
+- La validazione JQL al momento della configurazione usa il token tecnico della macro-applicazione, come stabilito nella specifica; le query incident foreground usano invece il token personale dell'utente attivo e rispettano i suoi permessi; le query background usano il token tecnico. Ogni contesto richiede permessi Jira minimi. I risultati mostrano fonte/ultimo aggiornamento.
 
-**Da validare con gli amministratori Jira:** OAuth 2.0 3LO è consentito? Se no, quale tipo di API token usano (scoped o classico), quali permessi/account tecnico sono ammessi e come avvengono scadenza/rotazione? È accettabile proteggere la chiave applicativa come Kubernetes Secret cifrato in etcd e accessibile solo al backend Quarkus, o è richiesta una cifratura/KMS distinta? Questa proposta va sottoposta a revisione sicurezza prima di usarla con dati reali.
+**Cosa verificare con gli amministratori Jira (nessuna credenziale in chat):**
+
+1. Jira Cloud consente un'integrazione OAuth 2.0 (3LO) per Axon? L'amministratore deve autorizzare l'app/scopes? Sono ammessi i redirect HTTPS verso `https://axon.fmuiapps.com`?
+2. L'utente vuole usare OAuth 3LO per foreground? Se non consentito, quale API token è approvato (scoped o classico), quanto dura, e come l'utente lo crea/revoca? I permessi devono essere quelli dell'utente.
+3. Per il background, è ammesso un account tecnico Jira dedicato? Confermare accesso in lettura al progetto `TUT`, issue Bug e campi/componenti/versione necessari; chiedere permessi minimi, tipo/scadenza token e procedura di rotazione.
+4. Quale meccanismo/API è autorizzato per validare la JQL e cercare gli incident? Confermare che le query foreground rispettano i permessi utente e quelle background il contesto tecnico. Le JQL già verificate dall'utente non vanno ricopiate o modificate.
+5. L'approccio di cifratura applicativa AES-256-GCM con chiave in Kubernetes Secret cifrato in etcd e accessibile solo al backend è accettabile per token persistiti? Se esistono requisiti di sicurezza superiori, chiedere ai responsabili sicurezza se serve KMS/secret store, envelope encryption o escludere la persistenza dei token personali.
+6. Gli utenti possono raggiungere `axon.fmuiapps.com` e il flusso Atlassian di consenso/login dai browser di lavoro? Quarkus nel cluster deve poter raggiungere Jira Cloud via HTTPS/proxy/allowlist?
+
+Questa è una proposta tecnica da validare con gli amministratori Jira e con sicurezza prima dell'uso di dati reali.
 
 ### 10.4 Informazioni di dominio/MVP richieste
 
-Per chiudere i punti aperti, mi servono le seguenti decisioni. Puoi rispondere mantenendo i numeri e indicando la scelta; dove ti propongo una default, puoi accettarla o correggerla.
+Le decisioni raccolte sono riportate come approvate dall'utente; l'unico dettaglio di modifica Release ancora da chiarire è la base.
 
-1. **Dipendenze:** le dipendenze tra componenti servono nel primo MVP Tutor? Se sì: quali dati per relazione (componente sorgente/dipendente, tipo/descrizione), chi può inserirle/modificarle e Senior Developer approva ogni modifica o solo la baseline iniziale? Default suggerito: rinviare dipendenze al post-pilota.
-2. **Ownership:** l'owner è persona, team o entrambi? È obbligatorio alla creazione componente? Quale ruolo mantiene il dato e serve una cronologia? Default suggerito: ownership fuori dal primo flusso Release se non è necessaria per il pilota.
-3. **Bootstrap GitLab:** se la connessione GitLab non è pronta, si può creare lo snapshot iniziale dai tag/JQL già verificati dall'utente, marcando fonte e data come “inserimento manuale”, oppure la creazione Release deve essere bloccata finché Axon non legge i tag live? Default suggerito: consentire solo bootstrap esplicito/auditato, poi richiedere verifica live per le Release successive.
-4. **Completamento:** dopo che il Team Leader registra la promozione al target, lo stato diventa automaticamente `COMPLETATO`, o il Team Leader deve premere un'azione esplicita “Completa”? Default suggerito: azione esplicita, per mantenere chiara la responsabilità dell'atto di completamento.
-5. **Modifiche Release:** dopo la creazione lo snapshot/versione/base devono essere immutabili? Quali campi restano modificabili (target, descrizione, note)? Se cambia la composizione, si crea una nuova Release invece di editare la precedente? Default suggerito: versione/base/snapshot immutabili; estensione target consentita e auditata; correzione di errori tramite nuova Release, non sovrascrittura.
-6. **Promozioni/target:** una stessa Release può essere promossa più volte allo stesso ambiente (es. rollback/redeploy) e tali eventi si aggiungono alla cronologia, o ogni ambiente può comparire una sola volta? Default suggerito: consentire eventi ripetuti, senza stati separati per promozione.
+1. **Dipendenze — approvato:** escluse dal pilota Tutor, da considerare dopo.
+2. **Ownership — approvato:** esclusa dal pilota Tutor.
+3. **Bootstrap GitLab — approvato:** consentire il bootstrap manuale dello snapshot, marcandone chiaramente fonte e data e registrando l'autore; non rappresentarlo come verifica live GitLab. Gli altri tag potranno poi essere letti dall'integrazione quando sarà disponibile.
+4. **Completamento — approvato:** il Team Leader registra la promozione al target e poi compie esplicitamente l'azione di completamento; nessun completamento automatico.
+5. **Modifiche Release — approvato in parte:** la versione SemVer è immutabile. Componenti inclusi e tag dei componenti possono essere aggiunti/rimossi/modificati solo finché lo stato è `PIANIFICATO`; quando passa a `IN CORSO` o oltre, snapshot e componenti sono congelati. Ogni modifica pre-avvio deve essere auditata. **Da chiarire:** la Release di base può essere cambiata mentre la Release è ancora `PIANIFICATO`? Quali campi descrittivi sono modificabili? Il target segue la regola già concordata: può essere esteso dopo il completamento e questo riporta lo stato a `IN CORSO`.
+6. **Promozioni — approvato:** una sola registrazione per ambiente per Release; non si creano eventi duplicati dello stesso ambiente. Se serve un nuovo ciclo di rilascio/redeploy, va chiarito il processo senza introdurre stati separati per promozione.
 
 ### 10.5 Parametri runtime: checklist esatta da raccogliere
 
-Non servono password/token. Chiedi al team CD/Kubernetes i valori o il riferimento ai manifest standard per ciascuna voce:
+Già confermati: CD pubblica le immagini e Kubernetes le scarica autenticandosi; namespace `tutor`; Nginx Ingress; ClusterIssuer disponibile; host `axon.fmuiapps.com` e `auth.axon.fmuiapps.com`; PostgreSQL nello stesso cluster gestito dai DBA; Secret cifrati in etcd; SMTP TLS/autenticazione con impostazioni già disponibili. Non raccogliere password/token in chat. Dai referenti CD/Kubernetes/DBA servono solo i dettagli operativi seguenti:
 
-1. **Ingress/DNS:** conferma host `axon.fmuiapps.com` e `auth.axon.fmuiapps.com`, IngressClass Nginx, nome del ClusterIssuer, redirect HTTP→HTTPS, path, porte dei servizi e annotazioni Nginx richieste.
-2. **Namespace e registry:** conferma namespace `tutor` per tutti i workload Axon/Keycloak oppure specifica namespaces separati; nome/URL del registry e convenzione per path immagini/tag. Conferma che CD crea/aggiorna l'imagePullSecret o l'equivalente (non inviare il valore segreto).
-3. **CD/deploy:** nome o riferimento alla pipeline CD esistente, metodo con cui aggiorna i manifest/chart e strategia di rollout (rolling update), numero minimo/massimo repliche e gestione rollback immagine.
-4. **Probes:** per ogni immagine, path/porta di startup, readiness e liveness, ritardi iniziali e frequenza/timeout/soglia; quali endpoint health Quarkus/Angular sono già ammessi dallo standard.
-5. **Risorse:** CPU e memoria `requests`/`limits` iniziali per Angular, Quarkus e Keycloak (Keycloak può avere risorse proprie); limiti di replica/autoscaling e quota namespace.
-6. **Storage/database:** indirizzo DNS/porta/database/schema PostgreSQL forniti dai DBA; TLS richiesto e CA, ruolo DB per l'app, ruolo Liquibase, limite connessioni/pool. Le password si configurano solo via Secret e i backup restano a carico DBA.
-7. **Configurazione/Secret (solo nomi e modalità, mai valori):** come iniettare URL DB, client secret Keycloak di Quarkus se previsto, credenziali SMTP, token tecnico GitLab/Jira e chiave di cifratura; chi crea/ruota i Secret e con quale procedura.
-8. **Rete egress/ingress:** conferma connettività dei pod verso PostgreSQL, Keycloak, GitLab, Jira Cloud e SMTP (DNS, host/porte e allowlist/proxy necessari); endpoint webhook GitLab deve essere raggiungibile in ingresso.
-9. **Osservabilità:** formato log (preferibilmente stdout/stderr e raccolta cluster), campi/label obbligatori e redazione dati sensibili; piattaforma di metriche (es. Prometheus) e se va esposto endpoint metrics; tracing/APM richiesto o escluso.
-10. **TLS e certificati:** chi crea/ruota i certificati via ClusterIssuer, issuer name, policy per host SAN e comportamento di rinnovo; confermare se Keycloak usa lo stesso Ingress/ClusterIssuer.
-11. **SMTP:** dato che possiedi già le impostazioni, basta confermare che sono disponibili in un formato configurabile (host, porta, STARTTLS o TLS implicito, mittente, modalità autenticazione). I valori segreti vanno trasferiti ai workload tramite il processo sicuro concordato.
+1. **Ingress/DNS/TLS:** nome esatto della IngressClass e del ClusterIssuer; conferma DNS/HTTPS e redirect HTTP→HTTPS per entrambi gli host; path e porte dei Service; eventuali annotazioni Nginx o limiti/timeouts richiesti.
+2. **Immagini/registry:** hostname/path di registry, convenzione nomi/tag immagini Angular, Quarkus e Keycloak, e conferma di come CD gestisce l'autenticazione pull (solo nome/procedura dell'imagePullSecret, mai il valore).
+3. **Pipeline e rollout:** riferimento alla pipeline CD esistente, come vengono aggiornati i manifest/chart, strategia/parametri di rolling update e rollback dell'immagine, repliche iniziali e autoscaling se previsto.
+4. **Probes:** per ogni workload, path e porta di startup/readiness/liveness, ritardo iniziale, intervallo, timeout e soglia. Chiedere quali endpoint standard Quarkus sono consentiti e come controllare la UI Angular servita dal container.
+5. **Risorse:** CPU/memoria `requests` e `limits` per Angular, Quarkus e Keycloak; numero minimo/massimo repliche e quota namespace `tutor`.
+6. **Connessione DB (ai DBA):** hostname/porta/database/schema, TLS e CA, ruoli/permessi applicativi e Liquibase, limite connessioni/pool e modalità di consegna delle credenziali tramite Secret. Backup/restore/operatività restano ai DBA: non servono ulteriori dettagli se non richiesti per l'integrazione.
+7. **Secret runtime:** nomi e processo per creare/ruotare Secret di DB, client Quarkus-Keycloak se necessario, SMTP, token tecnico GitLab/Jira e chiave di cifratura applicativa. Verificare RBAC minimo per i pod; non trasmettere i valori.
+8. **Rete:** host/porte e allowlist/proxy per egress pod verso DB, Keycloak, GitLab, Jira Cloud e SMTP; ingress da GitLab verso l'endpoint webhook Axon. Confermare inoltre se i browser degli utenti possono raggiungere il sito GitLab per il redirect OAuth, anche se le workstation non hanno connettività diretta usata dall'app locale.
+9. **Osservabilità:** formato e raccolta log (stdout/stderr o agente), label obbligatorie e regole di redazione; sistema metriche e scraping/endpoint da esporre; tracing/APM richiesto o escluso.
+10. **SMTP:** non occorre che tu raccolga di nuovo le impostazioni, che hai già. Resta solo da concordare con i sistemisti la consegna sicura delle credenziali e verificare dal pod la connessione TLS/autenticata; nessun segreto in chat.
 
 ## 11. Prossimi passi proposti
 

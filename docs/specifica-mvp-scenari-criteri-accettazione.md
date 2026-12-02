@@ -2,11 +2,11 @@
 
 **Stato:** bozza da validare sul pilota Tutor
 
-**Documento di riferimento:** [Analisi gestione ciclo di vita delle macro-applicazioni](analisi-gestione-ciclo-vita-macro-applicazioni.md)
+**Documenti collegati:** [Analisi gestione ciclo di vita delle macro-applicazioni](analisi-gestione-ciclo-vita-macro-applicazioni.md), [analisi preliminare costruzione Axon](analisi-preliminare-costruzione-axon.md), [inventario iniziale Tutor](tutor-inventario-iniziale.md)
 
 ## 1. Scopo
 
-Tradurre l'analisi in scenari verificabili e in criteri di accettazione per il primo MVP. Il perimetro iniziale usa la macro-applicazione **Tutor** e non presuppone di conoscere repository, tag o filtri JQL reali: questi dati dovranno essere forniti durante la configurazione del pilota.
+Tradurre l'analisi in scenari verificabili e in criteri di accettazione per il primo MVP. Il perimetro iniziale usa la macro-applicazione **Tutor**. Repository, tag e JQL sono stati forniti dall'utente e tag/JQL sono stati da lui verificati; l'inventario conserva questi dati. Le integrazioni live GitLab/Jira dovranno comunque acquisire/verificare i dati nei rispettivi flussi applicativi.
 
 Componenti pilota indicati:
 
@@ -23,18 +23,22 @@ Componenti pilota indicati:
 - **Amministratori Jira:** forniscono il token tecnico e la relativa data di scadenza per le query background.
 - **Creatore della macro-applicazione:** registra il token tecnico, la scadenza e il filtro JQL richiesto per ogni componente.
 
-Regole di dominio considerate in questa bozza:
+Regole di dominio condivise per il pilota:
 
 1. Le versioni dei componenti sono identificate dai tag GitLab, protetti e immutabili.
-2. Una Release usa SemVer (`MAJOR.MINOR.PATCH`), scelto da chi la crea.
-3. Una Release contiene lo snapshot completo dei tag di tutti i componenti e può avere una Release di base esplicita.
+2. Una Release usa SemVer (`MAJOR.MINOR.PATCH`), scelto da chi la crea; la versione SemVer della Release è immutabile.
+3. Una Release contiene lo snapshot completo dei componenti e dei relativi tag e può avere una Release di base esplicita.
 4. La differenza tra Release è calcolata rispetto alla base selezionata, non automaticamente rispetto alla Release SemVer più recente.
-5. Le promozioni sono registrate manualmente dal Team Leader, senza allegare evidenze.
-6. Lo stato è uno solo per la Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`.
-7. Il target della Release è esplicito e può fermarsi a `TEST`; la produzione non è obbligatoria per completare una Release.
-8. Una Release completata torna `IN CORSO` se viene aggiunto un nuovo ambiente target.
-9. Il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può essere specifico per la Release.
-10. Le query Jira foreground usano il token dell'utente attivo. Le query background usano il token tecnico della macro-applicazione.
+5. Componenti inclusi e tag sono modificabili solo finché la Release è `PIANIFICATO`; passando a `IN CORSO` o successivo, lo snapshot è congelato. Le modifiche pre-avvio sono auditabili.
+6. Le promozioni sono registrate manualmente dal Team Leader, senza allegare evidenze; per ogni Release ogni ambiente può essere registrato una sola volta.
+7. Dopo la promozione al target, è il Team Leader a marcare esplicitamente la Release `COMPLETATO`.
+8. Lo stato è uno solo per la Release: `PIANIFICATO`, `IN CORSO`, `COMPLETATO`.
+9. Il target della Release è esplicito e può fermarsi a `TEST`; la produzione non è obbligatoria per completare una Release.
+10. Una Release completata torna `IN CORSO` se viene aggiunto un nuovo ambiente target.
+11. Il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può essere specifico per la Release.
+12. Le query Jira foreground usano il token dell'utente attivo. Le query background usano il token tecnico della macro-applicazione.
+13. Dipendenze e ownership dei componenti sono escluse dal pilota Tutor.
+14. Il bootstrap iniziale dei tag può essere inserito manualmente se l'integrazione GitLab non è disponibile, marcando fonte, data e autore; non va presentato come verifica live.
 
 ## 3. Scenario A — Prima Release di Tutor
 
@@ -76,12 +80,14 @@ I tag del manifest sono stati verificati dall'utente; questa sessione non li ha 
 - **A-01** — Il sistema accetta una versione valida nel formato SemVer e la associa alla macro-applicazione Tutor.
 - **A-02** — La prima Release può essere creata senza Release di base.
 - **A-03** — Il manifest include tutti i componenti configurati per Tutor e un tag per ciascuno.
-- **A-04** — I tag selezionabili corrispondono a tag immutabili disponibili in GitLab; il tool non crea né modifica tag.
-- **A-05** — Se manca un tag per un componente del manifest, il sistema segnala quali componenti mancano e non consente di creare la Release finché il manifest non è completo.
+- **A-04** — Quando GitLab è collegato, i tag selezionabili corrispondono a tag disponibili nel repository; il tool non crea né modifica tag. Se si usa il bootstrap iniziale manuale, il sistema registra fonte `manuale`, data e autore e non dichiara di aver verificato i tag live.
+- **A-05** — Se manca un componente o il relativo tag nel manifest, il sistema segnala cosa manca e non consente di creare la Release finché lo snapshot non è completo.
 - **A-06** — L'assenza di una Release di base è mostrata esplicitamente; il sistema non presenta un confronto come se esistesse una base.
 - **A-07** — Alla creazione, lo stato è `PIANIFICATO` anche quando il target selezionato è `PRODUZIONE`.
 - **A-08** — La creazione o la modifica della Release non avvia pipeline o deployment.
-- **A-09** — La versione SemVer di una Release è univoca all'interno della macro-applicazione.
+- **A-09** — La versione SemVer di una Release è univoca all'interno della macro-applicazione e non può essere modificata dopo la creazione.
+- **A-10** — Finché la Release è `PIANIFICATO`, Developer/Team Leader autorizzati possono modificare componenti inclusi e tag; ogni modifica registra autore e timestamp. Da `IN CORSO` in poi lo snapshot è bloccato.
+- **A-11** — Dipendenze e ownership dei componenti non sono richieste nel pilota Tutor.
 
 ## 4. Scenario B — Bug fix indipendente con Release di base
 
@@ -135,12 +141,13 @@ Dimostrare che il completamento è relativo al target della Release e non richie
 - **C-01** — Il target della Release può essere `TEST` senza includere `PRODUZIONE`.
 - **C-02** — La Release non diventa `COMPLETATO` solo perché è stata creata con target `PRODUZIONE`.
 - **C-03** — Solo un Team Leader può registrare una promozione; un Developer non autorizzato non può eseguire questa azione.
-- **C-04** — La registrazione della promozione richiede almeno Release e ambiente; l'identità dell'utente e il timestamp sono registrati automaticamente.
+- **C-04** — La registrazione della promozione richiede almeno Release e ambiente; l'identità dell'utente e il timestamp sono registrati automaticamente. Una Release può avere al massimo una registrazione per ciascun ambiente.
 - **C-05** — Non è richiesta una prova allegata, un link alla pipeline o un'evidenza esterna.
-- **C-06** — Lo stato `COMPLETATO` può essere raggiunto quando è raggiunto il target della Release, anche se il target è `TEST`.
+- **C-06** — Lo stato `COMPLETATO` può essere raggiunto con azione esplicita del Team Leader solo dopo la promozione registrata al target della Release, anche se il target è `TEST`.
 - **C-07** — Se si aggiunge un nuovo target a una Release `COMPLETATO`, lo stato torna `IN CORSO`.
-- **C-08** — Ogni promozione aggiunge un evento alla cronologia della Release e non crea una nuova Release solo per cambiare ambiente.
+- **C-08** — La promozione registrata compare nella cronologia della Release e non crea una nuova Release per cambiare ambiente; non è consentito registrare due volte la stessa Release nello stesso ambiente.
 - **C-09** — L'ambiente associato a una promozione è selezionato tra quelli configurati per la macro-applicazione; l'ordine usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, senza imporre `PRODUZIONE` come target finale di ogni Release.
+- **C-10** — Solo il Team Leader può marcare esplicitamente la Release `COMPLETATO`; la transizione non è automatica al momento della promozione.
 
 ## 6. Scenario D — Incident Jira e token
 
@@ -191,7 +198,7 @@ Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tuto
 
 - I tag disponibili riportati nell'inventario sono stati verificati dall'utente, incluso `1.0` per `tutor-infrazioni`.
 - I cinque filtri JQL sono stati verificati dall'utente. L'applicazione dovrà comunque validarli via Jira Cloud API quando vengono inseriti o modificati.
-- Il manifest iniziale selezionato è Release `1.0.0`, senza base, target `TEST`, con i tag indicati nel §3.
+- Il manifest iniziale selezionato è Release `1.0.0`, senza base, target `TEST`, con i tag indicati nel §3. Se l'integrazione GitLab non è ancora disponibile, è approvato il bootstrap manuale marcato con fonte, data e autore.
 
 ### 8.2 Dati/integrazioni ancora da configurare
 
@@ -200,13 +207,13 @@ Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tuto
 - Gli amministratori Jira devono fornire il token tecnico e la relativa scadenza, da inserire nella piattaforma tramite un canale sicuro. Il token non deve essere salvato nel repository.
 - Definire l'integrazione email per i reminder e come associare tutti gli utenti Tutor alla notifica in-app/email.
 
-## 9. Assunzioni da confermare nel walkthrough
+## 9. Assunzioni e punti da confermare nel walkthrough
 
 1. La Release di bug fix eredita dalla base i tag non modificati; la promozione registra la Release completa e il diff identifica il componente o i componenti da rilasciare.
-2. La promozione in `TEST` può completare una Release se `TEST` è il suo target corrente.
+2. La promozione in `TEST` può completare una Release se `TEST` è il suo target corrente, tramite azione esplicita del Team Leader dopo la registrazione della promozione.
 3. Se una Release completata viene estesa a `PRODUZIONE`, torna `IN CORSO`.
-4. Il Team Leader è l'unico ruolo che può registrare una promozione; il sistema registra automaticamente autore e timestamp.
+4. Solo il Team Leader registra promozioni e marca esplicitamente il completamento; autore e timestamp sono registrati automaticamente. Per ogni Release è ammessa una sola promozione per ambiente.
 5. Il token tecnico background è gestito per macro-applicazione e il reminder è inviato a tutti gli utenti associati.
-6. Il JQL viene validato usando il token tecnico della macro-applicazione; in questo modo la validazione usa lo stesso contesto delle query background.
-7. In questa bozza il Team Leader aggiorna lo stato della Release quando registra una promozione; va confermato se anche altri ruoli possono cambiare lo stato senza promuovere.
-8. La versione SemVer è univoca all'interno della macro-applicazione.
+6. Il JQL viene validato usando il token tecnico della macro-applicazione; le query foreground usano il contesto dell'utente attivo.
+7. La versione SemVer è univoca e immutabile all'interno della macro-applicazione. Componenti e tag sono modificabili solo in stato `PIANIFICATO`, con audit; da `IN CORSO` in poi sono congelati.
+8. **Da chiarire:** la Release di base è modificabile mentre la Release è `PIANIFICATO`? Quali campi descrittivi/di configurazione restano modificabili in tale stato?
