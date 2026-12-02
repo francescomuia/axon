@@ -132,7 +132,7 @@ sequenceDiagram
         DB-->>Dispatcher: ReleaseCreated
         Dispatcher-->>Bus: Pubblica evento asincrono
     else Catalogo non disponibile o snapshot incoerente
-        Rel-->>UI: Errore esplicito; nessuna Release parziale
+        Rel-->>UI: Errore esplicito - nessuna Release parziale
     end
 ```
 
@@ -214,7 +214,7 @@ sequenceDiagram
             SMTP-->>Job: Esito invio
             Job->>DB: Aggiorna esito senza salvare segreti
         else Email assente/non valida
-            Job->>DB: Registra fallimento email; mantiene notifica in-app
+            Job->>DB: Registra fallimento email e mantiene la notifica in-app
         end
     end
     UI->>API: GET notifiche in-app
