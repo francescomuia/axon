@@ -38,7 +38,7 @@ Regole di dominio condivise per il pilota:
 11. Il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può essere specifico per la Release.
 12. Le query Jira foreground usano OAuth 2.0 3LO dell'utente attivo; gli API token personali sono solo fallback se 3LO non fosse utilizzabile. Le query background usano il token tecnico della macro-applicazione.
 13. Dipendenze e ownership dei componenti sono escluse dal pilota Tutor.
-14. Il bootstrap iniziale dei tag può essere inserito manualmente se l'integrazione GitLab non è disponibile, marcando fonte, data e autore; non va presentato come verifica live.
+14. Se l'integrazione GitLab non è disponibile, i tag possono essere inseriti manualmente anche per Release successive al bootstrap, marcando fonte, data e autore; non vanno presentati come verifica live.
 
 ## 3. Scenario A — Prima Release di Tutor
 
@@ -80,7 +80,7 @@ I tag del manifest sono stati verificati dall'utente; questa sessione non li ha 
 - **A-01** — Il sistema accetta una versione valida nel formato SemVer e la associa alla macro-applicazione Tutor.
 - **A-02** — La prima Release può essere creata senza Release di base.
 - **A-03** — Il manifest include tutti i componenti configurati per Tutor e un tag per ciascuno.
-- **A-04** — Quando GitLab è collegato, i tag selezionabili corrispondono a tag disponibili nel repository; il tool non crea né modifica tag. Se si usa il bootstrap iniziale manuale, il sistema registra fonte `manuale`, data e autore e non dichiara di aver verificato i tag live.
+- **A-04** — Quando GitLab è disponibile, i tag selezionabili corrispondono a tag presenti nel repository; il tool non crea né modifica tag. Se GitLab non è disponibile, è consentito inserire manualmente i tag per qualunque Release, registrando fonte `manuale`, data e autore e senza dichiarare una verifica live.
 - **A-05** — Se manca un componente o il relativo tag nel manifest, il sistema segnala cosa manca e non consente di creare la Release finché lo snapshot non è completo.
 - **A-06** — L'assenza di una Release di base è mostrata esplicitamente; il sistema non presenta un confronto come se esistesse una base.
 - **A-07** — Alla creazione, lo stato è `PIANIFICATO` anche quando il target selezionato è `PRODUZIONE`.
@@ -216,4 +216,4 @@ Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tuto
 5. Il token tecnico background è gestito per macro-applicazione e il reminder è inviato a tutti gli utenti associati.
 6. Il JQL viene validato usando il token tecnico della macro-applicazione; le query foreground usano OAuth 2.0 3LO dell'utente attivo.
 7. La versione SemVer è univoca e immutabile all'interno della macro-applicazione. Base, componenti e tag sono modificabili solo in stato `PIANIFICATO`, con audit; da `IN CORSO` in poi base e snapshot sono congelati.
-8. **Da chiarire:** quali campi descrittivi della Release sono necessari al pilota e quali regole di modifica/audit si applicano?
+8. **Da definire:** i campi descrittivi sono inclusi nel pilota; restano da fissare l'elenco minimo, l'eventuale obbligatorietà e le regole di modifica/audit per stato.

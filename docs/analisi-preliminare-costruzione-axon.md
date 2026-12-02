@@ -69,9 +69,9 @@ Il controllo dei permessi deve essere applicato dal server, non soltanto nascost
 
 ### Questioni di dominio ancora da decidere
 
-- Quali campi descrittivi della Release (es. note) sono modificabili dopo la creazione e in quali stati?
+- **Campi descrittivi Release — deciso:** includere campi descrittivi nel pilota. Restano da specificare l'elenco minimo (es. note) e le regole di obbligatorietà/modifica/audit per stato.
 - Quando si aggiunge un ambiente target a una Release completata, si registra solo il nuovo target oppure anche il percorso atteso degli ambienti intermedi?
-- L'applicazione deve impedire una promozione fuori dall'ordine usuale degli ambienti, oppure l'ordine è solo informativo? Le decisioni correnti non autorizzano a imporre un percorso rigido.
+- **Ordine ambienti — deciso:** l'ordine usuale è solo informativo; Axon non impedisce promozioni fuori sequenza e non rende la produzione obbligatoria. Resta da chiarire se, quando si estende un target dopo il completamento, si registri solo il nuovo target o anche gli ambienti intermedi.
 - Dipendenze e ownership sono fuori dal pilota Tutor; lo scope dopo il pilota resta da pianificare.
 
 ## 5. Flussi principali
@@ -94,7 +94,7 @@ Nel pilota Developer e Team Leader operano nel tool; solo il Team Leader registr
 5. Salva lo snapshot e lo stato iniziale `PIANIFICATO`; non avvia deployment.
 6. La vista mostra manifest completo e differenze rispetto alla base selezionata.
 
-Se l'integrazione GitLab non è configurata o non è raggiungibile, la provenienza del dato deve rimanere visibile e Axon non deve dichiarare una lettura live. La modalità manuale approvata riguarda il bootstrap iniziale; il comportamento di fallback per le Release successive resta da decidere.
+Se l'integrazione GitLab non è configurata o non è raggiungibile, è consentito inserire i tag manualmente anche per le Release successive, marcando fonte `manuale`, data e autore. La provenienza deve rimanere visibile e Axon non deve dichiarare una lettura live. Quando GitLab è disponibile, si usano i tag letti dall'integrazione.
 
 ### 5.3 Promozione e completamento
 
@@ -117,7 +117,7 @@ Da definire in progettazione: gestione errori/API indisponibili, rotazione/revoc
 
 | Integrazione | Scopo | Modalità e decisioni da prendere |
 |---|---|---|
-| GitLab | Leggere repository e tag; eventuali pipeline solo in una fase futura | OAuth utente PKCE per accesso foreground read-only, confermato dall'utente; bootstrap Tutor manuale; fallback per successive Release e rate limit da definire |
+| GitLab | Leggere repository e tag; eventuali pipeline solo in una fase futura | OAuth utente PKCE per accesso foreground read-only, confermato dall'utente; inserimento manuale consentito quando l'integrazione non è disponibile, sempre marcato con provenienza/audit; rate limit da definire |
 | Jira Cloud | Validare JQL e leggere incident/campi richiesti | OAuth 2.0 3LO foreground; token tecnico per validazione JQL e background; endpoint, paginazione e gestione errori da dettagliare |
 | Identity/SSO | Autenticazione e ruoli | Keycloak dedicato, realm `axon`, OIDC Authorization Code + PKCE; ruoli `DEVELOPER`, `TEAM_LEADER`, `AXON_ADMIN`; provisioning iniziale manuale |
 | Email | Reminder a tutti gli utenti macro-app | SMTP aziendale TLS/autenticato; reminder giornaliero, finestra configurabile, invio in-app/email una sola volta nella data a sette giorni dalla scadenza |
@@ -227,9 +227,9 @@ Le decisioni raccolte sono approvate dall'utente; la Release di base è modifica
 
 1. **Dipendenze — approvato:** escluse dal pilota Tutor, da considerare dopo.
 2. **Ownership — approvato:** esclusa dal pilota Tutor.
-3. **Bootstrap GitLab — approvato:** consentire il bootstrap manuale dello snapshot, marcandone chiaramente fonte e data e registrando l'autore; non rappresentarlo come verifica live GitLab. Gli altri tag potranno poi essere letti dall'integrazione quando sarà disponibile.
+3. **Tag GitLab — approvato:** usare i tag letti dall'integrazione quando disponibile; consentire inserimento manuale se GitLab non è configurato o raggiungibile, anche per Release successive al bootstrap iniziale. In ogni caso registrare fonte, data e autore e non rappresentare l'inserimento manuale come verifica live GitLab.
 4. **Completamento — approvato:** il Team Leader registra la promozione al target e poi compie esplicitamente l'azione di completamento; nessun completamento automatico.
-5. **Modifiche Release — approvato:** la versione SemVer è immutabile. Release di base, componenti inclusi e tag possono essere modificati solo finché lo stato è `PIANIFICATO`; quando passa a `IN CORSO` o oltre, base e snapshot sono congelati. Ogni modifica pre-avvio deve essere auditata. Restano da chiarire solo eventuali campi descrittivi modificabili. Il target segue la regola già concordata: può essere esteso dopo il completamento e questo riporta lo stato a `IN CORSO`.
+5. **Modifiche Release — approvato:** la versione SemVer è immutabile. Release di base, componenti inclusi e tag possono essere modificati solo finché lo stato è `PIANIFICATO`; quando passa a `IN CORSO` o oltre, base e snapshot sono congelati. Ogni modifica pre-avvio deve essere auditata. I campi descrittivi sono inclusi nel pilota; elenco e regole di modifica/audit per stato restano da dettagliare. Il target segue la regola già concordata: può essere esteso dopo il completamento e questo riporta lo stato a `IN CORSO`.
 6. **Promozioni — approvato:** una sola registrazione per ambiente per Release; non si creano eventi duplicati dello stesso ambiente. Se serve un nuovo ciclo di rilascio/redeploy, va chiarito il processo senza introdurre stati separati per promozione.
 
 ### 10.5 Parametri runtime: stato e dati da raccogliere più avanti
@@ -259,19 +259,25 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 - Reminder: job giornaliero backend che individua i token tecnici in scadenza tra sette giorni; crea notifica in-app e invia email a tutti gli utenti associati alla macro-applicazione. Usare vincolo/idempotency key per evitare duplicati; con più repliche, esecuzione schedulata protetta da lock DB/outbox. La singola replica iniziale non cambia il requisito di idempotenza.
 - La proposta è approvata: controllare ogni giorno a un orario configurato e inviare una sola notifica nella data di scadenza meno sette giorni, con fuso orario esplicito. L'orario e il fuso si configureranno per ambiente durante il deployment.
 
-## 11. Punti aperti e prossimi passi
+## 11. Decisioni confermate e punti aperti
 
-### Da chiudere prima di dichiarare conclusa l'analisi funzionale MVP
+### Decisioni confermate
 
-1. **GitLab indisponibile dopo il bootstrap:** approvare la regola di fallback per le Release successive (blocco della creazione oppure selezione manuale esplicita con provenienza e audit). Il bootstrap manuale iniziale Tutor è già approvato.
-2. **Catalogo e autorizzazioni:** definire chi può creare/modificare macro-applicazioni, componenti, ambienti e JQL, oltre a configurare/ruotare il token Jira. Allineare le regole ai ruoli Keycloak approvati, senza attribuire permessi impliciti ad `AXON_ADMIN` oltre alla gestione utenti/configurazione già prevista.
-3. **Campi descrittivi Release:** decidere quali sono necessari al pilota e quali possono essere rinviati; se inclusi, stabilire le regole di modifica e audit.
-4. **Percorso ambienti:** decidere se l'ordine è informativo o vincolante e se aggiungere un target dopo `COMPLETATO` richiede la registrazione degli ambienti intermedi. Non rendere `PRODUZIONE` obbligatorio.
+- Se GitLab non è disponibile, Axon consente l'inserimento manuale dei tag anche per le Release successive al bootstrap, con fonte, data e autore visibili; non li presenta come lettura live.
+- Le autorizzazioni vanno definite per area funzionale, rispettando i ruoli Keycloak approvati e senza attribuire a `AXON_ADMIN` il ruolo di Team Leader.
+- I campi descrittivi della Release sono inclusi nel pilota.
+- L'ordine consueto degli ambienti è informativo: non si bloccano promozioni fuori sequenza e `PRODUZIONE` non è obbligatoria.
+
+### Da concordare per chiudere l'analisi funzionale MVP
+
+1. **Matrice permessi:** per ciascuna area (macro-applicazioni, componenti/ambienti, JQL, token Jira, utenti/configurazione), definire i ruoli autorizzati alle operazioni di lettura, creazione, modifica e disattivazione.
+2. **Campi descrittivi Release:** fissare l'elenco minimo per il pilota e se ogni campo è obbligatorio; definire in quali stati è modificabile e quali eventi vanno auditati.
+3. **Estensione del target:** quando si aggiunge un target dopo `COMPLETATO`, chiarire se si registra solo il nuovo target o anche ambienti intermedi. La sequenza non sarà comunque imposta dal sistema.
 
 ### Opzionali o rinviabili senza bloccare la chiusura dell'analisi MVP
 
-- Webhook GitLab tag-push, da valutare come ottimizzazione; l'accesso foreground via OAuth PKCE e il bootstrap manuale approvato restano distinti.
+- Webhook GitLab tag-push, da valutare come ottimizzazione rispetto al recupero tramite API.
 - Chart Helm, valori, risorse, probe, parametri database e procedure operative del deployment manuale, da raccogliere in fase pre-deployment con sistemisti e DBA (§10.5).
 - Dettagli di gestione degli errori/retry delle API e rotazione/revoca dei token, da specificare nella progettazione tecnica senza cambiare i flussi approvati.
 
-Una volta chiusi i punti della prima sezione e verificata la coerenza di questo documento con la specifica MVP, l'analisi funzionale può considerarsi conclusa; la progettazione dettagliata e lo sviluppo seguiranno lo stack concordato e non sono autorizzati da questo documento da soli.
+Una volta concordati i tre punti aperti e verificata la coerenza di questo documento con la specifica MVP, l'analisi funzionale può considerarsi conclusa; la progettazione dettagliata e lo sviluppo seguiranno lo stack concordato e non sono autorizzati da questo documento da soli.
