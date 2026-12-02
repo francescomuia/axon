@@ -21,7 +21,7 @@ Componenti pilota indicati:
 - **Developer:** usa e configura i dati della macro-applicazione; può creare Release.
 - **Team Leader:** può eseguire le operazioni previste e, in esclusiva, promuovere e registrare le promozioni.
 - **Amministratori Jira:** forniscono il token tecnico e la relativa data di scadenza per le query background.
-- **Creatore della macro-applicazione:** registra il token tecnico, la scadenza e il filtro JQL richiesto per ogni componente.
+- **Developer o Team Leader autorizzato:** registra il token tecnico e la scadenza della macro-applicazione e gestisce i filtri JQL; le autorizzazioni puntuali di amministrazione del catalogo restano da dettagliare.
 
 Regole di dominio condivise per il pilota:
 
@@ -36,7 +36,7 @@ Regole di dominio condivise per il pilota:
 9. Il target della Release è esplicito e può fermarsi a `TEST`; la produzione non è obbligatoria per completare una Release.
 10. Una Release completata torna `IN CORSO` se viene aggiunto un nuovo ambiente target.
 11. Il percorso usuale è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può essere specifico per la Release.
-12. Le query Jira foreground usano il token dell'utente attivo. Le query background usano il token tecnico della macro-applicazione.
+12. Le query Jira foreground usano OAuth 2.0 3LO dell'utente attivo; gli API token personali sono solo fallback se 3LO non fosse utilizzabile. Le query background usano il token tecnico della macro-applicazione.
 13. Dipendenze e ownership dei componenti sono escluse dal pilota Tutor.
 14. Il bootstrap iniziale dei tag può essere inserito manualmente se l'integrazione GitLab non è disponibile, marcando fonte, data e autore; non va presentato come verifica live.
 
@@ -163,17 +163,17 @@ Collegare gli incident Jira ai componenti usando filtri JQL definiti nel catalog
 
 ### Flusso token
 
-- **Foreground:** durante l'uso dell'applicazione, la query usa il token Jira Cloud dell'utente attivo e rispetta i suoi permessi.
-- **Background:** la query usa il token tecnico associato alla macro-applicazione, fornito dagli amministratori Jira. Il creatore del macro-progetto registra token e scadenza; il valore viene cifrato e mascherato nella UI.
-- **Scadenza:** sette giorni prima della scadenza, tutti gli utenti della macro-applicazione ricevono un reminder in-app e via email.
+- **Foreground:** durante l'uso dell'applicazione, la query usa OAuth 2.0 3LO dell'utente attivo e rispetta i suoi permessi. Gli API token personali sono fallback soltanto se OAuth 3LO non fosse utilizzabile.
+- **Background:** la query usa il token tecnico associato alla macro-applicazione, fornito dagli amministratori Jira. Un utente autorizzato registra token e scadenza; il valore viene cifrato a livello applicativo e mascherato nella UI.
+- **Scadenza:** sette giorni prima della scadenza del token tecnico, tutti gli utenti della macro-applicazione ricevono un reminder in-app e via email.
 
 ### Criteri di accettazione
 
 - **D-01** — Ogni componente può avere un filtro JQL fornito dal suo registrante.
 - **D-02** — Il sistema valida il JQL via API Jira prima di considerarlo attivo, usando il token tecnico della macro-applicazione (lo stesso contesto delle query background), e mostra un errore comprensibile se è invalido o non autorizzato.
-- **D-03** — Le query foreground usano il token dell'utente che sta utilizzando l'applicazione; i risultati non superano i permessi Jira di quell'utente.
+- **D-03** — Le query foreground usano OAuth 2.0 3LO dell'utente attivo; i risultati non superano i permessi Jira di quell'utente.
 - **D-04** — Le query background usano il token tecnico configurato per la macro-applicazione e possono accedere agli incident di tutti i suoi componenti.
-- **D-05** — Il token tecnico non viene restituito in chiaro dopo il salvataggio e non viene scritto nei log.
+- **D-05** — Il token tecnico non viene restituito in chiaro dopo il salvataggio e non viene scritto nei log; eventuali token OAuth refresh/API token fallback persistiti sono cifrati a livello applicativo e non sono esposti nei log.
 - **D-06** — La data di scadenza del token tecnico è obbligatoria per attivare il reminder.
 - **D-07** — Tutti gli utenti associati alla macro-applicazione ricevono il reminder esattamente sette giorni prima della data di scadenza, sia in-app sia via email.
 - **D-08** — Sostituendo token o data di scadenza, il reminder pianificato viene aggiornato e non vengono inviate notifiche duplicate riferite alla vecchia scadenza.
@@ -187,7 +187,7 @@ Collegare gli incident Jira ai componenti usando filtri JQL definiti nel catalog
 | US-03 | Come membro del team, voglio vedere i componenti modificati rispetto alla base, così da capire rapidamente l'ambito della Release. | MVP |
 | US-04 | Come Team Leader, voglio registrare promozioni e completamento sullo stato unico della Release, così da sapere dove è arrivata rispetto al target scelto. | MVP |
 | US-05 | Come registrante di un componente, voglio associare e validare un filtro JQL, così da collegare gli incident corretti. | MVP |
-| US-06 | Come utente, voglio gestire il mio token foreground; come creatore della macro-applicazione, voglio registrare il token tecnico background fornito dagli amministratori Jira e la sua scadenza, così da interrogare Jira in entrambi i contesti. | MVP |
+| US-06 | Come utente, voglio collegare Jira tramite OAuth 2.0 3LO; come utente autorizzato, voglio registrare il token tecnico background fornito dagli amministratori Jira e la sua scadenza, così da interrogare Jira in entrambi i contesti rispettando i permessi. | MVP |
 | US-07 | Come utente della macro-applicazione, voglio ricevere un promemoria in-app e via email sette giorni prima della scadenza del token background. | MVP |
 
 ## 8. Dati del pilota e verifiche
@@ -205,7 +205,7 @@ Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tuto
 - I percorsi dei repository sono stati forniti; l'integrazione GitLab dovrà leggere repository e tag correnti tramite le API/credenziali previste.
 - Configurare l'elenco effettivo degli ambienti Tutor; il percorso usuale indicato è `SVILUPPO` → `TEST` → `PRODUZIONE`, ma il target può variare per Release.
 - Gli amministratori Jira devono fornire il token tecnico e la relativa scadenza, da inserire nella piattaforma tramite un canale sicuro. Il token non deve essere salvato nel repository.
-- Definire l'integrazione email per i reminder e come associare tutti gli utenti Tutor alla notifica in-app/email.
+- Configurare SMTP aziendale TLS/autenticato tramite il canale sicuro previsto e associare gli utenti Tutor alle notifiche in-app/email. La regola di reminder approvata è giornaliera, con finestra oraria configurabile e invio una sola volta nella data a sette giorni dalla scadenza.
 
 ## 9. Assunzioni e punti da confermare nel walkthrough
 
@@ -214,6 +214,6 @@ Sono stati forniti i repository, i tag e i filtri JQL dei cinque componenti Tuto
 3. Se una Release completata viene estesa a `PRODUZIONE`, torna `IN CORSO`.
 4. Solo il Team Leader registra promozioni e marca esplicitamente il completamento; autore e timestamp sono registrati automaticamente. Per ogni Release è ammessa una sola promozione per ambiente.
 5. Il token tecnico background è gestito per macro-applicazione e il reminder è inviato a tutti gli utenti associati.
-6. Il JQL viene validato usando il token tecnico della macro-applicazione; le query foreground usano il contesto dell'utente attivo.
-7. La versione SemVer è univoca e immutabile all'interno della macro-applicazione. Componenti e tag sono modificabili solo in stato `PIANIFICATO`, con audit; da `IN CORSO` in poi sono congelati.
-8. **Da chiarire:** la Release di base è modificabile mentre la Release è `PIANIFICATO`? Quali campi descrittivi/di configurazione restano modificabili in tale stato?
+6. Il JQL viene validato usando il token tecnico della macro-applicazione; le query foreground usano OAuth 2.0 3LO dell'utente attivo.
+7. La versione SemVer è univoca e immutabile all'interno della macro-applicazione. Base, componenti e tag sono modificabili solo in stato `PIANIFICATO`, con audit; da `IN CORSO` in poi base e snapshot sono congelati.
+8. **Da chiarire:** quali campi descrittivi della Release sono necessari al pilota e quali regole di modifica/audit si applicano?

@@ -1,6 +1,6 @@
 # Analisi architetturale e decisioni tecniche di Axon
 
-**Stato:** analisi consolidata per l’MVP. Stack, piattaforma, SMTP, Keycloak, domini e principali regole di dominio sono concordati. OAuth GitLab con PKCE e OAuth Jira per le query utente sono stati convalidati dall’utente. Restano i dettagli operativi del deployment manuale e la decisione se adottare i webhook GitLab.
+**Stato:** analisi consolidata come baseline MVP, ma non chiusa. Stack, piattaforma, SMTP, Keycloak, domini e principali regole di dominio sono concordati. OAuth GitLab con PKCE e OAuth Jira per le query utente sono stati convalidati dall’utente. Restano alcuni punti di dominio e dettagli del deployment manuale; i webhook GitLab sono opzionali e da decidere.
 
 **Riferimenti:** [Analisi del ciclo di vita](analisi-gestione-ciclo-vita-macro-applicazioni.md), [specifica MVP](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
@@ -32,12 +32,12 @@ Il manifest Tutor già concordato (Release `1.0.0`, senza base, target `TEST`) �
 
 ## 3. Utenti, permessi e responsabilità
 
-| Attore | Responsabilità/capacità previste | Aspetto da definire |
+| Attore | Responsabilità/capacità previste | Configurazione o dettaglio residuo |
 |---|---|---|
-| Developer | Configura e consulta il catalogo; crea e consulta Release | Fonte dell'identità e assegnazione alla macro-applicazione da definire |
-| Team Leader | Opera come il Developer; in esclusiva registra promozioni e completa la Release | Come viene assegnato e revocato il ruolo da definire |
+| Developer | Configura e consulta il catalogo; crea e consulta Release | Identità via Keycloak; associazione a macro-app e ruoli da configurare nel realm |
+| Team Leader | Opera come Developer; in esclusiva registra promozioni e completa la Release | Ruolo assegnato via gruppo/ruolo Keycloak, con amministrazione Axon |
 | Senior Developer | Valida inizialmente le dipendenze secondo processo | Se la validazione debba diventare un permesso/funzione in Axon nel primo MVP |
-| Creatore della macro-applicazione | Configura il token tecnico Jira e la relativa scadenza | Se il ruolo è distinto o coincide con un ruolo già esistente |
+| Developer/Team Leader autorizzato | Configura il token tecnico Jira e la relativa scadenza per la macro-applicazione | Autorizzazioni puntuali di amministrazione del catalogo da dettagliare |
 | Amministratori Jira | Forniscono il token tecnico | Canale aziendale sicuro per consegna e rotazione |
 
 Il controllo dei permessi deve essere applicato dal server, non soltanto nascosto nell'interfaccia. È previsto un Keycloak dedicato ad Axon e amministrato dal team Axon; la proposta architetturale OIDC è stata approvata e i dettagli implementativi sono nel §10.1.
@@ -83,47 +83,45 @@ Il controllo dei permessi deve essere applicato dal server, non soltanto nascost
 3. Configura manualmente gli ambienti effettivamente disponibili per quella macro-applicazione.
 4. Axon mostra i dati mancanti, la fonte e l'ultima sincronizzazione ove applicabile.
 
-Da definire: quali ruoli possono creare/modificare macro-applicazioni, componenti, ambienti e JQL; come vengono registrate modifiche e disattivazioni.
+Nel pilota Developer e Team Leader operano nel tool; solo il Team Leader registra promozioni/completamento. Le regole di audit sono già richieste. Restano da dettagliare le autorizzazioni puntuali di amministrazione del catalogo e l'eventuale disattivazione di componenti.
 
 ### 5.2 Creazione e confronto di una Release
 
 1. Il creatore seleziona macro-applicazione, versione SemVer, base (se presente) e target.
-2. Il sistema recupera i tag disponibili per ogni repository da GitLab tramite integrazione in sola lettura.
-3. Il creatore seleziona un tag per ogni componente; per una base selezionata può partire dai tag della base, senza che questo elimini la scelta esplicita.
+2. Quando l'integrazione è disponibile, il sistema recupera i tag dei repository GitLab in sola lettura.
+3. Per il bootstrap iniziale Tutor è consentito inserire manualmente i tag; Axon registra fonte `manuale`, data e autore e non li presenta come letti live. Successivamente, il creatore seleziona i tag disponibili; può partire dalla composizione della base, mantenendo scelta esplicita.
 4. Il sistema controlla completezza, appartenenza dei componenti, validità SemVer e unicità della versione.
 5. Salva lo snapshot e lo stato iniziale `PIANIFICATO`; non avvia deployment.
 6. La vista mostra manifest completo e differenze rispetto alla base selezionata.
 
-Se l'integrazione GitLab non è configurata o non è raggiungibile, il sistema deve rendere esplicita la condizione e non spacciare dati statici o manuali per una lettura live. La regola esatta per consentire/bloccare la creazione in questo caso va decisa prima del rilascio.
+Se l'integrazione GitLab non è configurata o non è raggiungibile, la provenienza del dato deve rimanere visibile e Axon non deve dichiarare una lettura live. La modalità manuale approvata riguarda il bootstrap iniziale; il comportamento di fallback per le Release successive resta da decidere.
 
 ### 5.3 Promozione e completamento
 
-1. Il Team Leader registra manualmente Release e ambiente; Axon aggiunge evento, autore e timestamp.
+1. Il Team Leader registra manualmente Release e ambiente; Axon aggiunge autore e timestamp. È consentita una sola registrazione per ambiente per Release.
 2. Il primo avvio della promozione porta lo stato Release a `IN CORSO`.
-3. La Release può diventare `COMPLETATO` quando è registrata la promozione al target corrente.
+3. Dopo la promozione registrata al target corrente, il Team Leader marca esplicitamente la Release `COMPLETATO`; non avviene completamento automatico.
 4. Se viene aggiunto un target a una Release completata, lo stato torna `IN CORSO`.
-
-Da chiarire nell'interfaccia: se il completamento è un'azione esplicita del Team Leader o una transizione calcolata automaticamente quando la promozione al target viene registrata. La specifica parla sia di registrazione della promozione sia di marcatura del completamento, quindi serve un'unica regola coerente.
 
 ### 5.4 Incident Jira e token
 
-- JQL: inserimento/modifica da parte del registrante del componente e validazione via Jira Cloud API.
-- Foreground: le query usano il token personale Jira dell'utente attivo e rispettano i suoi permessi.
-- Background: le query usano il token tecnico fornito dagli amministratori Jira e associato alla macro-applicazione.
-- Protezione: token tecnico cifrato a riposo, mascherato dopo il salvataggio, mai esposto nei log; uso limitato a query background e API necessarie.
-- Scadenza: il creatore registra la data; sette giorni prima Axon avvisa tutti gli utenti della macro-applicazione via in-app ed email.
+- JQL: inserimento/modifica da parte del registrante del componente e validazione via Jira Cloud API usando il token tecnico della macro-applicazione.
+- Foreground: OAuth 2.0 3LO dell'utente attivo; le query rispettano i suoi permessi e Axon non custodisce API token personali se il flusso OAuth resta disponibile.
+- Background: token tecnico fornito dagli amministratori Jira e associato alla macro-applicazione.
+- Protezione: token tecnico e ogni eventuale token di refresh persistito sono cifrati applicativamente a riposo, mascherati e mai esposti nei log; uso limitato alle query e API necessarie.
+- Scadenza: il creatore registra la data del token tecnico; sette giorni prima Axon avvisa tutti gli utenti della macro-applicazione via in-app ed email.
 
-Da definire: configurazione SMTP aziendale e canale sicuro per fornirla, cadenza del job di reminder, comportamento in caso di token scaduto/API indisponibile e cifratura dei token personali foreground.
+Da definire in progettazione: gestione errori/API indisponibili, rotazione/revoca e trattamento dei token refresh secondo la politica OAuth Atlassian.
 
 ## 6. Confini delle integrazioni
 
 | Integrazione | Scopo | Modalità e decisioni da prendere |
 |---|---|---|
-| GitLab | Leggere repository e tag; eventuali pipeline solo in una fase futura | Accesso read-only, istanza GitLab, OAuth/token tecnico, permessi, limiti/rate limit e sincronizzazione |
-| Jira Cloud | Validare JQL e leggere incident/campi richiesti | Token personale foreground; token tecnico background; scope minimi, endpoint, paginazione, gestione errori |
-| Identity/SSO | Autenticazione e ruoli | Keycloak dedicato ad Axon, amministrato dal team Axon; definire configurazione OIDC, gruppi/ruoli e gestione utenti |
-| Email | Reminder a tutti gli utenti macro-app | SMTP aziendale disponibile con TLS/autenticazione; impostazioni già in possesso dell'utente, da configurare via canale sicuro |
-| Cifratura/secret store | Proteggere token e credenziali SMTP | Secret Kubernetes cifrati in etcd; definire RBAC/rotazione e cifratura applicativa dei token personali Jira |
+| GitLab | Leggere repository e tag; eventuali pipeline solo in una fase futura | OAuth utente PKCE per accesso foreground read-only, confermato dall'utente; bootstrap Tutor manuale; fallback per successive Release e rate limit da definire |
+| Jira Cloud | Validare JQL e leggere incident/campi richiesti | OAuth 2.0 3LO foreground; token tecnico per validazione JQL e background; endpoint, paginazione e gestione errori da dettagliare |
+| Identity/SSO | Autenticazione e ruoli | Keycloak dedicato, realm `axon`, OIDC Authorization Code + PKCE; ruoli `DEVELOPER`, `TEAM_LEADER`, `AXON_ADMIN`; provisioning iniziale manuale |
+| Email | Reminder a tutti gli utenti macro-app | SMTP aziendale TLS/autenticato; reminder giornaliero, finestra configurabile, invio in-app/email una sola volta nella data a sette giorni dalla scadenza |
+| Cifratura/secret store | Proteggere token e credenziali SMTP | Kubernetes Secret cifrati in etcd; token Jira persistiti in PostgreSQL cifrati a livello applicativo; RBAC e rotazione secondo procedure aziendali |
 
 Le integrazioni vanno isolate dietro interfacce/adattatori, in modo che logica Release e test di dominio non dipendano da chiamate live. Le simulazioni sono utili in sviluppo, ma devono essere chiaramente distinguibili dai dati verificati dai sistemi reali.
 
@@ -142,7 +140,7 @@ Le integrazioni vanno isolate dietro interfacce/adattatori, in modo che logica R
 
 Axon dovrà usare credenziali che non sono configurazioni pubbliche: almeno il token tecnico Jira e le credenziali SMTP, e in futuro eventuali credenziali GitLab. **Secret manager** indica il servizio/strumento che conserva e consegna questi valori ai workload autorizzati; **KMS** (Key Management Service) gestisce le chiavi crittografiche usate per cifrare e decifrare i segreti. Possono essere servizi integrati o componenti distinti.
 
-L'utente ha confermato che il cluster cifra i Kubernetes Secret in etcd; questi Secret possono quindi essere valutati per credenziali di servizio iniettate nei workload, con RBAC minimo e modalità di rotazione da definire. Non è presente un secret manager/KMS dedicato. Questa protezione non cifra automaticamente i token personali Jira salvati nei dati applicativi PostgreSQL: per quelli Axon dovrà cifrare i valori prima della persistenza e proteggere separatamente la chiave. I token non devono finire in chat, codice, immagini, manifest versionati o log. Nessuna credenziale va fornita per questa analisi.
+L'utente ha confermato che il cluster cifra i Kubernetes Secret in etcd; questi Secret possono quindi essere valutati per credenziali di servizio iniettate nei workload, con RBAC minimo e modalità di rotazione da definire. Non è presente un secret manager/KMS dedicato. Questa protezione non cifra automaticamente le credenziali Jira persistite nei dati applicativi PostgreSQL: i token tecnici e gli eventuali token OAuth di refresh o API token personali di fallback dovranno essere cifrati applicativamente prima della persistenza e la chiave protetta separatamente. I token non devono finire in chat, codice, immagini, manifest versionati o log. Nessuna credenziale va fornita per questa analisi.
 
 ## 8. Qualità e criteri di verifica
 
@@ -174,7 +172,7 @@ Il collaudo funzionale iniziale usa il manifest Tutor già documentato. La verif
 | Deploy | Due immagini distinte; CD pubblica sul registry e il cluster scarica con autenticazione | Nginx Ingress, TLS tramite ClusterIssuer, namespace `tutor`; `axon.fmuiapps.com` e `auth.axon.fmuiapps.com` |
 | Identity provider | Istanza Keycloak dedicata ad Axon; amministrazione a carico del team Axon | Integrare Angular e Quarkus via OIDC; definire client, ruoli e gestione utenti |
 | Email | SMTP aziendale raggiungibile dal cluster con TLS e autenticazione; impostazioni già disponibili all'utente | Fornire le configurazioni/credenziali ai workload solo tramite canale sicuro, mai nel repository o in chat |
-| Segreti Kubernetes | Kubernetes cifra i Secret in etcd | Applicare RBAC least-privilege e non esporre i valori; progettare separatamente la cifratura dei token personali Jira persistiti da Axon |
+| Segreti Kubernetes | Kubernetes cifra i Secret in etcd | Applicare RBAC least-privilege e non esporre i valori; progettare separatamente la cifratura applicativa dei token Jira persistiti da Axon |
 
 La direzione è frontend e backend in due immagini distinte: Angular per la UI e Quarkus per le API. Il processo CD pubblica le immagini nel registry; il cluster le scarica autenticandosi. Il deploy usa Nginx Ingress, TLS con ClusterIssuer e namespace `tutor`; i domini sono `axon.fmuiapps.com` e `auth.axon.fmuiapps.com`. PostgreSQL sarà nello stesso cluster e la gestione operativa è a carico dei DBA. Liquibase con Quarkus eseguirà le migrazioni all'avvio; i changeset dovranno essere scritti per supportare il rollout.
 
@@ -190,7 +188,7 @@ La direzione è frontend e backend in due immagini distinte: Angular per la UI e
 - **Integrazioni:** client/adattatori backend separati per GitLab, Jira e SMTP aziendale, con timeout, retry controllati, audit senza segreti e test sostituibili con mock.
 - **Autenticazione:** Keycloak dedicato ad Axon, amministrato dal team Axon, è una scelta coerente per Angular e Quarkus tramite OIDC. Definire i client, il mapping dei ruoli, la gestione utenti e i requisiti operativi dell'istanza.
 - **Credenziali di servizio:** Kubernetes cifra i Secret in etcd. Usare Secret per le credenziali necessarie ai workload con accesso RBAC minimo; non inserirli nel repository, nelle immagini o nei log.
-- **Token personali Jira:** poiché appartengono agli utenti e Axon deve riutilizzarli per query foreground, restano da definire cifratura applicativa nel database, protezione/rotazione della chiave e accesso circoscritto. L'encryption di etcd protegge i Kubernetes Secret, ma non cifra automaticamente i dati applicativi in PostgreSQL.
+- **Credenziali Jira persistite:** OAuth 3LO è il flusso foreground approvato; gli eventuali token di refresh, il token tecnico background e gli API token personali solo come fallback, se persistiti in PostgreSQL, richiedono cifratura applicativa e protezione/rotazione della chiave. L'encryption di etcd protegge i Kubernetes Secret, ma non cifra automaticamente i dati applicativi in PostgreSQL.
 
 Le impostazioni SMTP sono già disponibili all'utente; le credenziali effettive vanno inserite tramite il canale sicuro aziendale, non condivise in chat.
 
@@ -261,10 +259,19 @@ L'Ingress `tutor-portali` fornito è un riferimento utile: usa `pathType: Implem
 - Reminder: job giornaliero backend che individua i token tecnici in scadenza tra sette giorni; crea notifica in-app e invia email a tutti gli utenti associati alla macro-applicazione. Usare vincolo/idempotency key per evitare duplicati; con più repliche, esecuzione schedulata protetta da lock DB/outbox. La singola replica iniziale non cambia il requisito di idempotenza.
 - La proposta è approvata: controllare ogni giorno a un orario configurato e inviare una sola notifica nella data di scadenza meno sette giorni, con fuso orario esplicito. L'orario e il fuso si configureranno per ambiente durante il deployment.
 
-## 11. Prossimi passi
+## 11. Punti aperti e prossimi passi
 
-1. Decidere se adottare webhook GitLab tag-push; verificare la raggiungibilità GitLab→Axon quando l'endpoint sarà deployato.
-2. Definire gli eventuali campi descrittivi modificabili e le regole sull'ordine/promozione degli ambienti, se necessari al pilota.
-3. Preparare il deployment manuale e scegliere chart Helm e valori per ambiente; automazione CD rinviata.
-4. Raccogliere i dettagli runtime (§10.5) quando si prepara il deployment, senza anticipare dimensionamenti o procedure operative.
-5. Usare questa analisi consolidata e la specifica MVP come riferimento architetturale condiviso prima di iniziare il coding.
+### Da chiudere prima di dichiarare conclusa l'analisi funzionale MVP
+
+1. **GitLab indisponibile dopo il bootstrap:** approvare la regola di fallback per le Release successive (blocco della creazione oppure selezione manuale esplicita con provenienza e audit). Il bootstrap manuale iniziale Tutor è già approvato.
+2. **Catalogo e autorizzazioni:** definire chi può creare/modificare macro-applicazioni, componenti, ambienti e JQL, oltre a configurare/ruotare il token Jira. Allineare le regole ai ruoli Keycloak approvati, senza attribuire permessi impliciti ad `AXON_ADMIN` oltre alla gestione utenti/configurazione già prevista.
+3. **Campi descrittivi Release:** decidere quali sono necessari al pilota e quali possono essere rinviati; se inclusi, stabilire le regole di modifica e audit.
+4. **Percorso ambienti:** decidere se l'ordine è informativo o vincolante e se aggiungere un target dopo `COMPLETATO` richiede la registrazione degli ambienti intermedi. Non rendere `PRODUZIONE` obbligatorio.
+
+### Opzionali o rinviabili senza bloccare la chiusura dell'analisi MVP
+
+- Webhook GitLab tag-push, da valutare come ottimizzazione; l'accesso foreground via OAuth PKCE e il bootstrap manuale approvato restano distinti.
+- Chart Helm, valori, risorse, probe, parametri database e procedure operative del deployment manuale, da raccogliere in fase pre-deployment con sistemisti e DBA (§10.5).
+- Dettagli di gestione degli errori/retry delle API e rotazione/revoca dei token, da specificare nella progettazione tecnica senza cambiare i flussi approvati.
+
+Una volta chiusi i punti della prima sezione e verificata la coerenza di questo documento con la specifica MVP, l'analisi funzionale può considerarsi conclusa; la progettazione dettagliata e lo sviluppo seguiranno lo stack concordato e non sono autorizzati da questo documento da soli.
