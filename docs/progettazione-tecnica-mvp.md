@@ -28,7 +28,7 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 
 ### 3.1 Componenti logici
 
-**Proposta da confermare:** organizzare il backend in moduli logici, senza imporre subito una separazione in servizi deployabili:
+**Scelta da rivedere insieme:** la bozza iniziale proponeva un unico backend Quarkus con moduli logici, ma la struttura del backend è stata riaperta dall'utente. Prima di fissarla occorre chiarire se mantenere un solo servizio o valutare una suddivisione, tenendo conto della decisione già approvata sulle due immagini (frontend e backend). Non si avvia alcuna implementazione sulla base della proposta iniziale.
 
 1. **API e sicurezza:** autenticazione OIDC, autorizzazione, validazione input e mapping richieste/risposte.
 2. **Dominio e casi d'uso:** regole macro-app, membership, componenti, ambienti, Release, snapshot e promozioni.
@@ -40,9 +40,11 @@ Angular presenta i dati e guida i flussi, ma non è l'autorità per permessi o t
 
 ### 3.2 Comunicazione browser e ingress
 
-**Proposta da confermare:** mantenere la UI e le API same-origin sotto `https://axon.fmuiapps.com`, con Angular su `/` e API Quarkus sotto `/api`; Keycloak resta su `https://auth.axon.fmuiapps.com`. In questo modo il browser non necessita di CORS applicativo. Nginx Ingress instrada verso i due workload distinti.
+**Decisione raccolta:** il frontend e l'API avranno host distinti; Keycloak resta su `https://auth.axon.fmuiapps.com`. Il nome dell'host API non è ancora scelto. Come candidato da valutare, senza approvazione implicita, si può considerare `https://api.axon.fmuiapps.com`.
 
-Questa proposta non stabilisce immagini base, porte, path di health, regole di rewrite o valori Helm: sono dettagli da approvare/definire nella progettazione di deploy.
+Con origini browser distinte, il backend dovrà consentire CORS solo dall'origine Angular approvata (`https://axon.fmuiapps.com`) e consentire gli header/metodi necessari al bearer token OIDC. Le policy esatte (preflight, header, eventuale credenziale cookie) vanno concordate; non consentire wildcard in produzione. Nginx Ingress instrada verso i due workload distinti.
+
+Restano da definire hostname API, DNS/TLS e configurazione CORS. Questa decisione non stabilisce immagini base, porte, path di health, regole di rewrite o valori Helm: sono dettagli di deploy.
 
 ## 4. Modello dati proposto
 
@@ -51,7 +53,7 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 | Entità logica | Responsabilità e vincoli da rappresentare |
 |---|---|
 | `macro_application` | Identificativo e dati essenziali della macro-app; il creatore diventa primo membro. |
-| `macro_application_member` | Associazione utente–macro-app gestita da `AXON_ADMIN`; subject Keycloak e stato dell'associazione. I ruoli applicativi restano derivati dai claim/ruoli Keycloak, non duplicati in questa tabella. Non duplicare password o credenziali Keycloak. |
+| Membership utente–macro-app | L'utente ha indicato Keycloak come direzione da valutare per la membership; gruppi/attributi e modalità amministrativa non sono ancora decisi. I ruoli applicativi restano in Keycloak. Evitare di duplicare dati o credenziali; stabilire se Axon debba mantenere una cache locale e come invalidarla. |
 | `component` | Nome e repository GitLab, collegamento alla macro-app, JQL facoltativa; dipendenze/ownership fuori dallo scope Tutor. |
 | `environment` | Ambienti configurati manualmente per una singola macro-app; nessun ordine rigido implicito. |
 | `release` | Macro-app, SemVer univoca, base opzionale, target corrente, stato globale, note facoltative, autore e tempi di audit. La versione è immutabile; note/base/snapshot modificabili solo in `PIANIFICATO`. |
@@ -82,7 +84,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 |---|---|
 | Sessione/utente | `GET /api/me`: identità, ruoli e macro-app associate, senza token esterni. |
 | Macro-app | `GET/POST /api/macro-applications`; `GET/PATCH /api/macro-applications/{id}`. Creazione consentita ai Developer/Team Leader abilitati e associa automaticamente il creatore. |
-| Membership | Operazioni di lettura/assegnazione/revoca riservate ad `AXON_ADMIN`; il dettaglio del contratto va concordato. |
+| Membership | `AXON_ADMIN` è responsabile delle assegnazioni/revoche; il canale di gestione e la fonte autorevole (Keycloak, come direzione da valutare, o dati Axon) vanno ancora definiti. |
 | Catalogo | CRUD essenziale di componenti e ambienti nel perimetro della macro-app; disattivazione componenti fuori MVP. |
 | GitLab | Lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
 | Release | Creazione, dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
@@ -98,7 +100,7 @@ Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. 
 
 1. Angular avvia OIDC Authorization Code + PKCE verso Keycloak.
 2. Il browser presenta a Quarkus il token di accesso per le chiamate API.
-3. Quarkus valida issuer, audience, firma, scadenza e ruoli; poi verifica l'associazione alla macro-app richiesta.
+3. Quarkus valida issuer, audience, firma, scadenza e ruoli; poi verifica l'associazione alla macro-app richiesta consultando la fonte membership che sarà concordata (Keycloak o Axon).
 4. Il backend usa l'identificativo stabile del soggetto Keycloak per l'audit e non accetta dal client l'identità dell'autore come dato autorevole.
 
 Il mapping definitivo dei ruoli in claim e i dettagli dei client/redirect URI restano di configurazione tecnica Keycloak, non cambiano i ruoli funzionali concordati.
@@ -179,11 +181,11 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 
 | ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
 |---|---|---|---|
-| T-01 | Frontend/API routing | Same-origin: Angular `/`, Quarkus `/api`, Keycloak su host dedicato | Confermare o indicare altra ripartizione dei path/host. |
+| T-01 | Frontend/API routing | Host API separato dal frontend; `api.axon.fmuiapps.com` è solo un candidato | Scegliere hostname definitivo e confermare policy CORS da `https://axon.fmuiapps.com`. |
 | T-02 | API | HTTP JSON REST; percorsi e DTO della §5 | Confermare convenzioni, versionamento e formato errori. |
-| T-03 | Moduli backend | Moduli logici nello stesso backend Quarkus, senza microservizi separati | Confermare struttura e confini. |
-| T-04 | Membership | Associazione utente–macro-app persistita in Axon, gestita da `AXON_ADMIN`; primo creatore associato automaticamente | Confermare soggetto Keycloak da memorizzare e regole di revoca per macro-app con Release esistenti. |
-| T-05 | Tag snapshot | Registrare per item fonte, autore e timestamp oltre al tag letterale | Confermare granularità dell'audit/provenienza. |
+| T-03 | Struttura backend | Proposta iniziale: un backend Quarkus modulare; l'utente ha chiesto di rivedere la scelta | Decidere se mantenere un solo servizio oppure valutare la suddivisione, esplicitando l'impatto sulle due immagini già concordate. |
+| T-04 | Membership | Keycloak indicato dall'utente come direzione da valutare; `AXON_ADMIN` resta responsabile delle assegnazioni | Scegliere gruppi o attributi, canale di amministrazione (Axon o console Keycloak) e se serve una cache locale. |
+| T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
 | T-06 | Token Jira | Token tecnici e refresh token cifrati lato applicazione in PostgreSQL; chiave via Kubernetes Secret | Confermare lifecycle/rotazione dopo la verifica Jira 3LO; scelta del formato/schema e versionamento chiavi in progettazione. |
 | T-07 | Reminder | Tabella consegne idempotenti e retry limitati | Confermare semantica di retry e coordinamento quando si introducono più repliche. |
 | T-08 | Jira 3LO | Verifica end-to-end prima dell'implementazione foreground | Eseguire e registrare l'esito; non presumere che la verifica Jira JQL precedente convalidi OAuth 3LO. |
