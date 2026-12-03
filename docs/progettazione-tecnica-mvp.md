@@ -376,11 +376,11 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 | Macro-app | `GET/POST /catalog/v1/macro-applications`; `GET/PATCH /catalog/v1/macro-applications/{id}` (contratti in §5.5). Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
 | Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak (contratti in §5.7); `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
 | Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments` (contratti in §5.5); disattivazione componenti fuori MVP. |
-| GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
+| GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live (token OAuth utente, verifica membership via Catalog) e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live (contratti in §5.9). |
 | Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita (contratti in §5.3 e §5.4). |
 | Promozioni | `POST /releases/v1/{id}/promotions`, `POST /releases/v1/{id}/targets`, `POST /releases/v1/{id}/complete` e `GET /releases/v1/{id}/promotions`; server-authoritative, autorizzate per Team Leader scoped alla macro-app (contratti in §5.6). |
-| Jira | Sotto `/integrations/v1/jira`: gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
-| Notifiche | Consultazione notifiche in-app sotto `/integrations/v1/notifications`; nessuna API deve esporre credenziali SMTP o Jira. |
+| Jira | Sotto `/integrations/v1/jira`: validazione JQL via token tecnico (§5.9), gestione JQL e ricerca incident foreground via OAuth 3LO subordinata al gate T-08; configurazione tecnica Jira autorizzata ai membri della macro-app. |
+| Notifiche | Consultazione notifiche in-app sotto `/integrations/v1/notifications` (§5.9); nessuna API deve esporre credenziali SMTP o Jira. |
 
 ### 5.1 Convenzioni API comuni — decisioni raccolte e dettagli aperti
 
@@ -867,6 +867,72 @@ Esempio completo (`CATALOG_REVISION_CONFLICT`):
 | `MEMBERSHIP_OPERATION_STATE_CONFLICT` | 409 | `retryable: false` |
 
 I client decidono sullo `status` e sul `code`, non analizzano `detail`. Gli errori delle dipendenze interne sono tradotti nel Problem Details Axon, senza esporre il body upstream.
+
+### 5.9 Contratti request/response: Integrations (bozza)
+
+JWT utente per tutte le chiamate pubbliche sotto `/integrations/v1`; errori RFC 9457 come da §5.8; errori di dipendenza upstream mai tradotti in “risultato vuoto” (lista/ricerca vuota è un esito valido e distinto). Le chiamate usate dal flusso di creazione Release devono restare sincrone e veloci; cache/TTL restano scelte implementative.
+
+#### Lettura tag GitLab
+
+`GET /integrations/v1/gitlab/tags?repositoryRef=<ref>` — JWT utente (membership scoped, verificata dal server, vedi sotto); `repositoryRef` opaco (per esempio `gruppo/progetto`), non un URL con credenziali. `axon-integrations` risolve il `repositoryRef` nella macro-app proprietaria tramite chiamata M2M a `axon-catalog` e verifica che il chiamante sia `DEVELOPER` o `TEAM_LEADER` scoped a quella macro-app (claim del token; nessuna query verso Keycloak):
+
+- `axon-catalog` espone (candidato) `GET /internal/v1/components/by-repository-ref?repositoryRef=<ref>` → `{ componentId, macroApplicationId, name }`, scope minimo (per esempio `read:catalog-ownership`), audience del Catalog, rete privata; `404` se nessuna componente possiede il riferimento.
+- Non membro della macro-app → `403 ACCESS_DENIED`; riferimento non risolvibile → `404 RESOURCE_NOT_FOUND`.
+
+Con autorizzazione verificata, la lettura dei tag usa il token OAuth GitLab delegato dell'utente, custodito cifrato in `axon-integrations`. Risposta:
+
+```json
+{
+  "repositoryRef": "<ref>",
+  "tags": [ { "name": "v1.2.3" }, { "name": "v1.2.2" } ]
+}
+```
+
+Elenco ordinato per data di creazione decrescente (se disponibile) o per nome; array vuoto è un esito valido, distinto da qualsiasi errore. Utente senza account GitLab collegato o token revocato → `409 GITLAB_ACCOUNT_NOT_LINKED` (nuovo codice stabile proposto, `retryable: false`; la UI propone di collegare l'account). GitLab irraggiungibile/timeout/401/403/rate limit → `502`/`503`/`504` con i codici generici di §5.8; mai presentati come “nessun tag”. Se GitLab non è disponibile la creazione non si blocca: è consentito l'inserimento manuale marcato `manuale` (A-04), senza dichiarare verifica live. La conferma che un tag dichiarato `gitlab` provenga davvero da una lettura live avviene qui: `axon-release` registra la provenienza dichiarata dalla UI, mentre `axon-integrations` non “promuove” un tag manuale a live.
+
+#### Validazione JQL (token tecnico)
+
+`POST /integrations/v1/jira/validate-jql` — JWT utente; chiamante `DEVELOPER` o `TEAM_LEADER` scoped alla macro-app (claim). Body:
+
+```json
+{ "macroApplicationId": "<id>", "jql": "project = TUT AND component = ..." }
+```
+
+Risposta sempre `200 OK` con esito di validazione:
+
+```json
+{ "valid": true }
+```
+
+```json
+{ "valid": false, "errorCode": "JIRA_JQL_PARSE_ERROR", "detail": "<sanificato>" }
+```
+
+La validazione usa il token tecnico read-only della macro-app (`jira_macro_application_config`, cifrato). Token tecnico non configurato → `409 JIRA_NOT_CONFIGURED` (nuovo codice stabile proposto, `retryable: false`). Jira irraggiungibile/timeout/errore upstream → `502`/`503`/`504`, **mai** `valid: false`. `errorCode` è stabile e non include il JQL in chiaro oltre quanto necessario; `detail` sanificato.
+
+#### Notifiche in-app
+
+`GET /integrations/v1/notifications?page=&size=` — JWT utente; restituisce solo le notifiche del subject autenticato; envelope paginato comune. Item minimo:
+
+```json
+{
+  "notificationId": "<id>",
+  "type": "JIRA_TOKEN_EXPIRING",
+  "macroApplicationId": "<id-or-null>",
+  "createdAt": "<timestamp>",
+  "readAt": null
+}
+```
+
+`type` è un enum stabile; in MVP l'unico valore è `JIRA_TOKEN_EXPIRING` (promemoria scadenza token tecnico). Le email non compaiono qui. `POST /integrations/v1/notifications/{notificationId}/read` → `204 No Content` (segna come letta solo una notifica del chiamante; non esiste mark-as-unread in MVP). `GET /integrations/v1/notifications/unread-count` → `{ "unreadCount": 3 }` (candidato, per il badge UI).
+
+#### Gate di integrazione — contratti subordinati (non implementare prima del superamento)
+
+**GitLab OAuth (gate T-16).** `POST /integrations/v1/gitlab/oauth/start` → `{ "authorizationUrl": "<url>", "state": "<opaque>" }` e conserva `state`/PKCE verifier lato server. `GET /integrations/v1/gitlab/oauth/callback?code=&state=` — redirect browser, risponde `302` verso una pagina esito in Angular (successo o errore), mai token nel browser/log; il servizio verifica `state`, scambia il code con PKCE e il client secret (solo backend), cifra e salva o aggiorna la credenziale utente, audit. Errori: `state` non valido/scaduto → `302` con esito errore (nessuna informazione sensibile).
+
+**Jira 3LO (gate T-08).** Flusso analogo: `POST /integrations/v1/jira/oauth/start` e `GET /integrations/v1/jira/oauth/callback`, stessa disciplina (PKCE/state, secret solo backend, token cifrati al subject, nessuna risposta con segreti). La ricerca incident foreground userà il token 3LO dell'utente; forma candidata: `GET /integrations/v1/jira/incidents?macroApplicationId=<id>&componentId=<id>` con items `{ issueKey, summary, status, updatedAt }`; **non esiste forma definitiva né autorizzazione a implementarla finché il gate non è superato** (o non è concordato esplicitamente il fallback API token personale).
+
+Gli endpoint gate-blocked non sono esposti in ambienti pre-gate se non nella misura necessaria alle prove autorizzate.
 
 ## 6. Flussi di integrazione
 
