@@ -2,59 +2,79 @@
 
 **Obiettivo:** ogni servizio dispone del proprio schema PostgreSQL, di changelog Liquibase separato e versionato, della connessione Quarkus verificata e di una strategia di migrazione compatibile con i rollout, validata da test automatici.
 
-**Durata proposta:** 2 settimane. **Design di riferimento:** §2 (PostgreSQL + Liquibase per servizio, rollout compatibili), §4 schema dati, T-13 (modello fisico con i DBA), §11 (verifiche residue).
+**Durata proposta:** 2 settimane. **Design di riferimento:** §2 (PostgreSQL + Liquibase per servizio, rollout compatibili), §4 schema dati, T-13 (modello fisico con i DBA).
 
-**In scope:** progettazione fisica con DBA, changelog per servizio, connessione Datasource, strategie migrazione, test con Testcontainers, health check.
-**Fuori scope:** tabelle di dominio (arrivano nei vertical slice, con changeset dedicati), outbox/inbox (attivate solo con consumer approvato, §3.3), restore/backup operations (DBA), replica salti di versione non banali (si documenta il limite, non si implementa).
+**In scope:** progettazione fisica con DBA, changelog per servizio, connessione Datasource, strategie migrazione, test di migrazione, fitness della fase dati.
+**Fuori scope:** tabelle di dominio (arrivano nei vertical slice), outbox/inbox (attivate solo con consumer approvato, §3.3), backup/restore operativi (DBA), migrazioni separate come job (valutate solo se richieste dai sistemisti, vedi F2-T07).
+
+Convenzione sotto-task: id `F2-Tmm.s`, ordine consigliato; *[verify]* = sintassi esatta da confermare alla versione pinned.
 
 ---
 
 ### F2-T01 — Modello fisico con i DBA (prerequisito esterno)
-- **Attività:** chiudere con i DBA (canale già attivato): naming di schemi/tabelle per servizio (`axon_catalog`, `axon_release`, `axon_integrations` o convenzione aziendale equivalente), charset/collation, privilegi minimi per i tre utenti applicativi, strategia di isolamento (schema per servizio vs database per servizio), ownership dei changeset.
-- **Output:** documento breve (o sezione nel README di `db/`) con le scelte fisiche e i riferimenti DBA; aggiornare il registro (§10) come decisione raccolta.
-- **Criteri di accettazione:** le scelte sono scritte e non lasciano "si vedrà" sui punti sopra; il DBA conferma per iscritto (mail/documento) l'isolamento e i privilegi.
-- **Dipende da:** canale DBA (T-13). **Stima:** M (solo lavoro di finalizzazione; l'attesa esterna non rientra nella stima).
+- **F2-T01.1** Predisporre una one-pager per i DBA con: uno schema per servizio (`axon_catalog`, `axon_release`, `axon_integrations` o convenzione aziendale), un utente applicativo per servizio con privilegi minimi sul solo proprio schema, charset `UTF8`/collation (proposta: `en_US.UTF-8` o aziendale), dimensionamento iniziale, strategia backup/restore (a cura DBA), connessione TLS o solo rete privata, naming tabelle (`snake_case`) e vincoli.
+- **F2-T01.2** Sessione con i DBA (canale già attivato); raccogliere conferma scritta su isolamento, privilegi, collation e ownership dei changelog (i changeset sono tracciati per servizio; nessuno schema owner DBA-only? chiarire).
+- **F2-T01.3** Registrare l'esito in `docs/db-modello-fisico.md` (repo ombrello) **e** nel registro delle decisioni del design (§10, T-13): schema/utente per servizio confermati o deroghe esplicite.
+- **F2-T01.4** Se i DBA richiedono migrazioni eseguite come job controllato (non all'avvio dei servizi), aggiornare F2-T03/T07 con `migrate-at-start=false` e procedura di job nello stesso documento.
+- **Dipende da:** canale DBA. **Stima:** M (lavoro di finalizzazione; l'attesa esterna non rientra).
 
 ### F2-T02 — Struttura changelog Liquibase per servizio
-- **Attività:** in ogni servizio, `src/main/resources/db/changelog/db.changelog-master.yaml` con `includeAll` (o inclusioni ordinarie) per `changesets/NNNN-descrizione.yaml`; convenzioni: id univoci per servizio, autore, commento per ogni changeset; nessun changeset condiviso tra servizi; nessuna changelog Liquibase monolitico.
-- **Criteri di accettazione:** `mvn liquibase:validate` passa; le tre master changelog sono indipendenti; le convenzioni sono nel README con un esempio valido.
+- **F2-T02.1** In ciascun servizio: `src/main/resources/db/changelog/db.changelog-master.yaml` con inclusi i changeset per release (es. `v1.0.0.yaml` che include `v1.0.0/001-....yaml` …); mai una changelog monolitica unica per sempre.
+- **F2-T02.2** Convenzioni (documentate in `db/README.md` del servizio): id changeset `<servizio>-<NNN>-<slug>` univoci per schema; `author`; `comment` descrittivo; ogni changeset inserisce anche il proprio `tagDatabase` solo nei milestone di release (proposta); nessuna modifica a changeset già applicati (solo aggiunte o nuovi changeset).
+- **F2-T02.3** Nessun changeset condiviso tra servizi; nessuna dipendenza di ordine tra gli schemi dei tre servizi.
+- **F2-T02.4** Validazione locale: aggiungere goal `liquibase:validate` (plugin Maven diretto) **oppure** rimandarla a F2-T06 e annotare nel README la scelta.
 - **Dipende da:** F2-T01. **Stima:** S.
 
 ### F2-T03 — Connessione Quarkus ↔ PostgreSQL
-- **Attività:** per ciascun servizio: dipendenze `quarkus-jdbc-postgresql`, `quarkus-agroal`, `quarkus-jdbc-liquibase`; `quarkus.datasource.*` da configurazione (URL, utente, password via env, nessun valore in `application.properties` versionato con segreti); pool size iniziale condiviso coi DBA (o default con nota); health check DB attivi (`quarkus.datasource.health.enabled`).
-- **Criteri di accettazione:** in locale (Dev Services F1-T05, `quarkus:dev` con container effimero) i servizi partono con DB irraggiungibile mostrando readiness non vero (non crash con stacktrace illeggibile) e partono regolarmente con DB raggiungibile; `mvn verify` passa.
+- **F2-T03.1** `application.properties` dei tre servizi: `quarkus.datasource.db-kind=postgresql`; in `%prod`: `quarkus.datasource.username=${AXON_DB_USER}`, `quarkus.datasource.password=${AXON_DB_PASSWORD}`, `quarkus.datasource.jdbc.url=${AXON_DB_JDBC_URL}`; in `%dev`/`%test` nessuna URL (Dev Services, F1-T05).
+- **F2-T03.2** Health: `quarkus.datasource.health.enabled=true` ⇒ readiness non verde senza DB raggiungibile.
+- **F2-T03.3** Pool agroal: `quarkus.datasource.jdbc.max-size` proposta 16 iniziale (da rivedere con DBA/carico in fase di collaudo); `min-size=0`; timeout acquire default — annotare ogni deviazione.
+- **F2-T03.4** Verifica locale manuale: con il container PostgreSQL fermo i servizi partono ma readiness=false (`/q/health/ready` ⇒ 503) con messaggio pulito; con container up ⇒ 200; annotare/loggare l'esito nel PR.
 - **Dipende da:** F1-T05, F2-T02. **Stima:** M.
 
 ### F2-T04 — Strategia expand/contract per i rollout
-- **Attività:** documentare in `docs/migrazioni-expand-contract.md` la regola: ogni migrazione deve essere compatibile con le versioni N e N+1 in esecuzione simultanea durante il rollout (es. aggiungere colonna nullable prima di dropparla; rinomine in due passi; nessuna modifica destructiva nello stesso changeset che introduce l'alternativa). Includere 2–3 esempi realistici (rename colonna, aggiunta indice) mappati sui changeset Liquibase.
-- **Criteri di accettazione:** documento presente con esempi; ogni futura migrazione nel repo viene rifiutata in review se viola la regola; nessuna migrazione "destructiva immediata" presente nella baseline.
-- **Dipende da:** —. **Stima:** S.
+- **F2-T04.1** Scrivere `docs/migrazioni-expand-contract.md` (repo ombrello) con le regole vincolanti:
+  1. ogni migrazione compatibile con versione N e N+1 simultanee;
+  2. rinomine in due passi (aggiungi nuovo → doppia-scrittura/app compatibile → drop solo in release successiva);
+  3. `DROP`/`ALTER` distruttivi solo in changeset separato, in release successiva, mai nello stesso deploy dell'introduzione;
+  4. indici su tabelle esistenti: `CREATE INDEX CONCURRENTLY` (Postgres) ⇒ `runInTransaction: false` in Liquibase;
+  5. backfill di dati in batch idempotenti, mai in un singolo changeset bloccanti.
+- **F2-T04.2** Due esempi concreti mappati su changeset Liquibase (rename colonna in 2 release; aggiunta indice concorrente).
+- **F2-T04.3** Regola di review: PR con migrazione distruttiva nello stesso deploy dell'introduzione ⇒ rifiuto; aggiunta alla checklist di review (F1-T09.3).
+- **F2-T04.4** Nota ripristino: niente rollback Liquibase automatico; recupero = backup/restore DBA; documentare l'escalation (DBA on-call) — nessun runbook speculativo inventato qui.
+- **Dipende da:** —. **Stima:** M.
 
 ### F2-T05 — Baseline changelog per i tre servizi
-- **Attività:** changeset baseline per ogni servizio: solo meta-tabelle tecniche necessarie subito (es. tabella `schema_version` marker se scelta, tabelle Quartz non ora, audit rimandato al vertical slice che la introduce); nessun dato seed di dominio; eventualmente tabella tecnica `outbox_event`? **No**: l'outbox va attivata solo con consumer approvato — rimanda ai vertical slice/decisione §3.3.
-- **Criteri di accettazione:** `Liquibase update` da database vuoto crea la baseline per ogni schema; `update` è idempotente su re-run; lock Liquibase gestito (nessun lock sporco nel flusso locale).
+- **F2-T05.1** Baseline minima senza dominio: per ogni servizio un changeset `001-baseline-marker.yaml` con change `tagDatabase` (tag `v1.0.0-baseline`) e commento esplicativo (nessuna tabella di dominio ancora).
+- **F2-T05.2** Verificare `Liquibase update` da database vuoto (in `%dev` e in test) crea solo il marker e aggiorna `DATABASECHANGELOG`.
+- **F2-T05.3** Verifica idempotenza: avvii/esecuzioni ripetute non riapplicano changeset; nessun lock sporco nel flusso locale (se lock resta, procedura di sblocco documentata: verificare nessun processo attivo → `liquibase release-locks` o rimozione manuale motivata).
+- **F2-T05.4** **Non** creare tabelle outbox/inbox/audit/membership qui: introduzione nei vertical slice con le relative decisioni (§3.3).
 - **Dipende da:** F2-T02. **Stima:** M.
 
 ### F2-T06 — Test di migrazione automatici
-- **Attività:** test di integrazione con Testcontainers PostgreSQL: (a) migrate da zero → schema atteso; (b) migrazione N→N+1 con un changeset di prova aggiunto e poi rimosso (verifica automatica della coesistenza rollout, allineata a F2-T04); (c) `liquibase validate` in `verify` per i tre servizi.
-- **Criteri di accettazione:** i test girano in `./mvnw verify` senza Docker/Colima? (richiede runtime container locale, documentato nel README F1); falliscono rumorosamente su drift; nessuna credenziale nei test.
+- **F2-T06.1** Test `@QuarkusTest` per servizio (`MigrationIT`): contro Dev Services/Testcontainers, dopo migrazione da zero, verificare via JDBC `DatabaseMetaData` la presenza delle meta-tabelle (es. `DATABASECHANGELOG` con marker v1.0.0-baseline).
+- **F2-T06.2** Test N→N+1 senza toccare la baseline: procedura documentata — branch effimero, aggiunta changeset `099-test-col.yaml` (colonna di prova), eseguire migrazione, verificarne la presenza, eliminare branch. Includere il test come guida nel README (non come test CI permanente se il team preferisce evitarlo).
+- **F2-T06.3** Drift check (opzionale ma raccomandato): `pg_dump --schema-only` confrontato a changelog applicato in CI futura; annotare come attività rimandata, non bloccante.
+- **F2-T06.4** Criteri di accettazione: `./mvnw verify` esegue i test di migrazione senza rete esterna; fallimento rumoroso in caso di drift; nessuna credenziale nei test (Dev Services).
 - **Dipende da:** F2-T05. **Stima:** M.
 
-### F2-T07 — Fitness complessiva della fase dati
-- **Attività:** verificare e documentare: naming coerente con F2-T01; schemi vuoti ma integri dopo baseline; health/readiness; note operative per il primo deploy manuale (ordine: migrazione → avvio servizi; rollback manuale = ripristino backup DBA).
-- **Criteri di accettazione:** checklist di bootstrap ambiente scritta in `docs/` (assumendo Kubernetes namespace `tutor`, migrazione eseguita come init-container/job manuale); nessuna automazione di deploy introdotta.
+### F2-T07 — Fitness complessiva e bootstrap ambiente
+- **F2-T07.1** Checklist di bootstrap ambiente (doc in ombrello): ordine primo deploy manuale — (1) DBA crea schemi/utenti e applica baseline o delega; (2) servizi avviati (migrazioni `migrate-at-start` all'avvio, verificate compatibili expand/contract) **oppure** job di migrazione manuale se richiesto dai sistemisti (F2-T01.4); (3) health/readiness verdi; (4) smoke F1-T08 adattato all'ambiente applicativo.
+- **F2-T07.2** Naming/privilegi coerenti con F2-T01 su tutti e tre gli schemi (script `psql` di verifica di sola lettura allegato al doc).
+- **F2-T07.3** Nota su `quarkus.liquibase.migrate-at-start=true` di default di Quarkus: confermare col team che la migrazione all'avvio è accettata (compatibile con expand/contract); altrimenti disattivare e usare job manuale — documentare la scelta in §10.
+- **F2-T07.4** Handover ai vertical slice: convenzione per ogni nuova migrazione (PR dedicata, changelog per servizio, criteri F2-T04, nessuna eccezione).
 - **Dipende da:** F2-T03, F2-T05, F2-T06. **Stima:** S.
 
 ## Definition of Done dello sprint
 
-1. F2-T01 … F2-T07 completati; scelte fisiche scritte e confermate dai DBA.
+1. F2-T01…F2-T07 completi; scelte fisiche scritte e confermate dai DBA.
 2. Migrazione zero→baseline automatizzata e verde in `verify` per i tre servizi.
-3. Nessun changeset condiviso tra servizi; strategia expand/contract documentata e applicata.
+3. Migrazioni expand/contract documentate; nessun changeset condiviso; nessun rollback automatico.
 4. Readiness non verde con DB irraggiungibile; verde con DB ok.
-5. README aggiornato: bootstrap dati locale e in Kubernetes (manuale).
+5. README/doc aggiornati: bootstrap dati locale e in Kubernetes (manuale).
 
 ## Rischi e note
 
-- Latenza DBA su F2-T01: se non chiudere entro metà sprint, procedere con una convenzione provvisoria *scritta e marcata provvisoria*, da confermare prima del primo deploy (mai prima della produzione).
-- Liquibase non garantisce rollback automatici: il piano di ripristino è backup/restore del DBA; non introdurre logiche di "undo" speculative.
-- Nessuna outbox/inbox nella baseline: l'attivazione è subordinata a consumer approvato e checklist (§3.3) — non anticiparla qui.
+- Latenza DBA su F2-T01: procedere con una convenzione provvisoria **scritta e marcata provvisoria** se servisse sbloccare; mai in produzione; da confermare prima del primo deploy.
+- Lock Liquibase sporadici in locale con re-run rapido: documentare la procedura di sblocco sicuro; mai sbloccare senza verificare processi attivi.
+- Niente outbox/inbox nella baseline: l'attivazione è subordinata a consumer approvato e checklist (§3.3) — non anticiparla qui con tabelle "per dopo".

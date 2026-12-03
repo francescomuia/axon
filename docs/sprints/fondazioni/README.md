@@ -46,7 +46,7 @@ Nessuna verifica è richiesta per **Dichiarazione di approvazione** (già data):
 ## Convenzioni dei task
 
 - **ID:** `Fn-Tk` (sprint, task). **Owner:** da assegnare all'avvio dello sprint.
-- Ogni task elenca: attività, criteri di accettazione (verificabili), dipendenze, stima.
+- Ogni task elenca: attività, criteri di accettazione (verificabili), dipendenze, stima. Dal 1 dicembre 2026 ogni task è ulteriormente scomposto in **sotto-task** `Fn-Tmm.s` in ordine consigliato, con comandi/path/configurazione indicativi: la sintassi esatta delle proprietà *[verify]* va confermata alla versione pinned in F1-T03 (Quarkus, angular-oauth2-oidc).
 - Le scelte residue sono marcate **Decisione residua** con proposta associata; vanno registrate come decisioni raccolte nel registro (§10) quando chiuse. Le scelte di questa fase sono già raccolte (vedi sotto).
 - Nessun task può introdurre segreti nel repository, nelle immagini o nei log: i valori sensibili arrivano per configurazione (`.env` locale non versionato, placeholder in `.env.example`) o da Kubernetes Secret.
 - DoR (Definition of Ready): dipendenze esterne disponibili o esplicitamente derogate; DoD (Definition of Done): vedi sotto.
