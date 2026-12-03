@@ -244,7 +244,7 @@ sequenceDiagram
 
 Anche senza un consumer MVP, al completamento confermato in Keycloak viene scritto il record `MembershipChanged` nell'outbox, atomicamente con il completamento locale. Il dispatcher broker resta disattivato finché un consumer e un caso d'uso MVP non sono identificati. I record non pubblicati si conservano; retention, ownership e modalità di replay/backfill vanno definite prima di attivare il dispatcher, evitando accumuli indefiniti o cancellazioni silenziose.
 
-**Decisioni raccolte per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key e applicare o verificare lo stato in Keycloak. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. I retry usano backoff esponenziale con limite configurato; esaurito il limite l'operazione resta pending e viene segnalata agli `AXON_ADMIN` per verifica e nuovo tentativo esplicito. Numeri/intervalli e dettagli dello stato esposto alla UI restano da definire. **Decisione successiva:** il workflow durevole locale e il record outbox `MembershipChanged` restano anche senza un consumer broker; il dispatcher non pubblica finché un consumer e un caso d'uso MVP non siano identificati. Retention, ownership e replay del backlog vanno concordati prima di attivare il dispatcher.
+**Decisioni raccolte per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key e applicare o verificare lo stato in Keycloak. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. I retry usano backoff esponenziale con limite configurato; esaurito il limite l'operazione resta pending e viene segnalata agli `AXON_ADMIN` per verifica e nuovo tentativo esplicito. Numeri/intervalli e dettagli dello stato esposto alla UI restano da definire; i contratti HTTP (PUT/DELETE async, DTO operazione, polling, retry esplicito) sono proposti in §5.7. **Decisione successiva:** il workflow durevole locale e il record outbox `MembershipChanged` restano anche senza un consumer broker; il dispatcher non pubblica finché un consumer e un caso d'uso MVP non siano identificati. Retention, ownership e replay del backlog vanno concordati prima di attivare il dispatcher.
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione concordata è un access token breve con target 5–10 minuti. Durata esatta e rinnovo sono dettagli da confermare con i sistemisti.
 
@@ -374,7 +374,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 |---|---|
 | Sessione/utente | `GET /catalog/v1/me`: identità, ruoli scoped e macro-app, senza token esterni. |
 | Macro-app | `GET/POST /catalog/v1/macro-applications`; `GET/PATCH /catalog/v1/macro-applications/{id}` (contratti in §5.5). Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
-| Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
+| Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak (contratti in §5.7); `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
 | Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments` (contratti in §5.5); disattivazione componenti fuori MVP. |
 | GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
 | Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita (contratti in §5.3 e §5.4). |
@@ -763,6 +763,54 @@ Usa lo stesso controllo di esistenza/appartenenza alla macro-app (`404`/`422 ENV
 | `IN CORSO` con promozione nel target corrente | complete | `COMPLETATO` |
 | `COMPLETATO` | complete | `200 OK` idempotente |
 | `PIANIFICATO` | complete | `409 TARGET_NOT_PROMOTED` |
+
+### 5.7 Contratti request/response: membership (bozza)
+
+Riservato a `AXON_ADMIN` (JWT utente con ruolo admin); i membri della macro-app non usano questi endpoint. Keycloak resta la fonte authoritative della membership; `axon-catalog` mantiene solo il registro operativo delle richieste (`keycloak_membership_operation`: stato desiderato, idempotency key, tentativi, ultimo errore non sensibile), non una proiezione locale. Scritture con `Idempotency-Key` generata dal client; stessa chiave e stesso body → stessa operazione; stessa chiave con body diverso → `409 IDEMPOTENCY_KEY_REUSED`. Le operazioni sulla stessa coppia (macro-app, utente) vengono serializzate in ordine di creazione per evitare esiti inconsistenti (da confermare in implementazione). Convenzione gruppi candidata: `^/Axon/{macroApplicationId}/{DEVELOPER|TEAM_LEADER}` (da definire con i sistemisti insieme al mapping nei claim).
+
+#### Assegnazione/cambia ruolo
+
+`PUT /catalog/v1/macro-applications/{macroApplicationId}/members/{userId}` — `userId` = subject Keycloak (UUID). Body:
+
+```json
+{ "role": "DEVELOPER" }
+```
+
+`role` ∈ `DEVELOPER`, `TEAM_LEADER`. `DELETE /catalog/v1/macro-applications/{macroApplicationId}/members/{userId}` — nessun body; revoca la membership. Entrambi seguono lo stesso flusso a stato desiderato: persistenza pending → prova sincrona di Keycloak → al successo, completamento locale e `MembershipChanged` in outbox nella stessa transazione; in caso di esito incerto/errore transitorio, l'operazione resta pending per il reconciler.
+
+Risposta `200 OK` se lo stato desiderato è stato verificato sincronicamente, oppure `202 Accepted` con `Location: /catalog/v1/membership-operations/{operationId}`. Corpo comune (DTO operazione):
+
+```json
+{
+  "operationId": "<id>",
+  "macroApplicationId": "<id>",
+  "userId": "<uuid-keycloak>",
+  "desiredRole": "DEVELOPER",
+  "state": "COMPLETED",
+  "attempts": 1,
+  "attentionRequired": false,
+  "lastError": null,
+  "createdAt": "<timestamp>",
+  "createdBy": "<sub-keycloak>",
+  "completedAt": "<timestamp>"
+}
+```
+
+`state` ∈ `PENDING`, `COMPLETED`, `FAILED`. `desiredRole` vale `DEVELOPER`/`TEAM_LEADER` (assegna) oppure `NONE` (revoca). `lastError` è sanificato (codice/riepilogo non sensibile, mai token né body upstream). Errori permanenti (per esempio utente inesistente, privilegi insufficienti) → `FAILED` senza retry alla cieca; errori transitori → retry con backoff esponenziale limitato (valori da definire); esaurito il limite l'operazione resta `PENDING` con `attentionRequired: true` e viene segnalata agli `AXON_ADMIN`. `MembershipChanged` viene scritto in outbox solo al completamento confermato (mai per stati provvisori).
+
+#### Lettura membri e stato operazioni
+
+`GET /catalog/v1/macro-applications/{macroApplicationId}/members?page=&size=` — legge on-read i gruppi scoped da Keycloak (nessuna proiezione locale); envelope paginato comune; campi minimi `userId`, `username`, `email`, `role`. Solo `AXON_ADMIN` (da confermare se anche i membri della macro-app possono leggere).
+
+`GET /catalog/v1/membership-operations/{operationId}` — polling della UI; solo `AXON_ADMIN`; DTO operazione sopra; `404` se assente. `GET /catalog/v1/membership-operations?state=PENDING&page=&size=` — elenco delle operazioni in corso/da verificare per la consolle admin (include `attentionRequired: true`); solo `AXON_ADMIN`. `POST /catalog/v1/membership-operations/{operationId}/retry` — nuovo tentativo esplicito dopo segnalazione ad `AXON_ADMIN`; accoda il reconciler per quell'operazione; `200 OK` con DTO aggiornato; non ripetibile su operazioni `COMPLETED` (`409` `MEMBERSHIP_OPERATION_STATE_CONFLICT`, nuovo codice stabile proposto).
+
+#### Ricerca utenti (candidato, subordinato a verifica)
+
+`GET /catalog/v1/users?search=<termine>` — proxy admin-only della ricerca Keycloak per selezionare `userId`; da attivare solo dopo la prova del privilegio minimo (`query-users`/`view-users`) sul realm target; la risposta espone solo `userId`, `username`, `email`. Non conservare una proiezione locale. Finché non è verificato, la UI richiede l'UUID esplicito.
+
+#### Note operative
+
+Il token del membro riflette i nuovi gruppi al successivo rinnovo (access token breve, target 5–10 minuti; da confermare con i sistemisti). Il dispatcher broker dell'outbox resta disattivato finché non è identificato un consumer/caso d'uso MVP; retention, ownership e replay del backlog vanno definiti prima di attivarlo.
 
 ## 6. Flussi di integrazione
 
