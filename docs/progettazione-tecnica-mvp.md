@@ -362,21 +362,41 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 
 ## 5. API applicativa — bozza
 
-**Proposta:** API HTTP JSON sul host `api.axon.fmuiapps.com`, protetta da bearer token OIDC e instradata per prefisso al servizio owner (`/catalog`, `/releases`, `/integrations`). I percorsi sono esempi per discutere il contratto; non sono ancora approvati.
+**Proposta:** API HTTP JSON sul host `api.axon.fmuiapps.com`, protetta da bearer token OIDC e instradata per prefisso al servizio owner (`/catalog`, `/releases`, `/integrations`). I percorsi sono esempi per discutere il contratto; non sono ancora approvati. La proposta di versionamento e di errori comuni è nel §5.1.
 
 | Area | Operazioni indicative |
 |---|---|
-| Sessione/utente | `GET /catalog/me`: identità, ruoli scoped e macro-app, senza token esterni. |
-| Macro-app | `GET/POST /catalog/macro-applications`; `GET/PATCH /catalog/macro-applications/{id}`. Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
+| Sessione/utente | `GET /catalog/v1/me`: identità, ruoli scoped e macro-app, senza token esterni. |
+| Macro-app | `GET/POST /catalog/v1/macro-applications`; `GET/PATCH /catalog/v1/macro-applications/{id}`. Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
 | Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
-| Catalogo | CRUD essenziale sotto `/catalog/macro-applications/{id}/components` e `/environments`; disattivazione componenti fuori MVP. |
-| GitLab | Sotto `/integrations/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
-| Release | Sotto `/releases`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
-| Promozioni | `POST /releases/{id}/promotions` e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader scoped alla macro-app. |
-| Jira | Sotto `/integrations/jira`: gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
-| Notifiche | Consultazione notifiche in-app sotto `/integrations/notifications`; nessuna API deve esporre credenziali SMTP o Jira. |
+| Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments`; disattivazione componenti fuori MVP. |
+| GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
+| Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
+| Promozioni | `POST /releases/v1/{id}/promotions` e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader scoped alla macro-app. |
+| Jira | Sotto `/integrations/v1/jira`: gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
+| Notifiche | Consultazione notifiche in-app sotto `/integrations/v1/notifications`; nessuna API deve esporre credenziali SMTP o Jira. |
 
-Gli errori devono avere codici applicativi stabili e messaggi privi di segreti. Paginazione, convenzioni esatte dei DTO, versionamento API e schema degli errori sono decisioni ancora da approvare.
+### 5.1 Convenzioni API comuni — proposta da approvare
+
+#### Versionamento
+
+Proposta: versionare per servizio con un prefisso major dopo il prefisso di routing, per esempio `/catalog/v1/...`, `/releases/v1/...` e `/integrations/v1/...`. Così ciascun servizio può evolvere il proprio contratto senza richiedere un cambio versione agli altri. Non aggiungere un ulteriore `/api` nel path, dato l'host dedicato `api.axon.fmuiapps.com`.
+
+Incrementi compatibili (per esempio nuovi campi opzionali o nuovi endpoint) restano nella stessa major; cambi incompatibili richiedono `/v2` per il servizio interessato. Durante una migrazione si possono servire in parallelo due major, con una policy di deprecazione e rimozione comunicata ai client. Formato di `v1` e durata supporto delle versioni dismesse restano da concordare.
+
+#### Formato degli errori
+
+Proposta: usare RFC 9457 Problem Details con `Content-Type: application/problem+json`. Ogni errore include `type`, `title`, `status`, `detail` e `instance`; estensioni Axon: `code` stabile e `correlationId`. Per errori di validazione si può aggiungere `invalidParams` con nome del campo e motivo. Il client decide sullo `status` e sul `code`, non analizza il testo di `detail`.
+
+Mappatura indicativa: `400` richiesta malformata, `401` autenticazione mancante/non valida, `403` autenticato ma non autorizzato, `404` risorsa assente, `409` conflitto di stato/revisione/reservation o chiave idempotente riusata con un payload diverso, `422` dati sintatticamente validi ma semanticamente non accettabili, `429` rate limit, `500` errore inatteso, `502`/`503`/`504` dipendenza upstream non valida/indisponibile/in timeout. La mappatura per endpoint e l'eventuale estensione `retryable`/`Retry-After` restano da definire.
+
+`detail` deve essere utile ma non contenere stack trace, query SQL, token, credenziali, dati personali non necessari o risposte grezze di sistemi terzi. I dettagli tecnici completi restano nei log protetti e si correlano tramite `correlationId`; gli errori di dipendenze interne sono tradotti nel Problem Details Axon, senza esporre il body upstream.
+
+#### Endpoint interni service-to-service
+
+Proposta: separare gli endpoint interni dal routing pubblico (per esempio `/internal/v1/...`) e renderli raggiungibili solo tramite indirizzi/servizi privati, non dall'Ingress pubblico o dal browser. Autenticazione con OAuth 2.0 client credentials: identità distinta del servizio chiamante, audience della API destinataria, TLS, validazione di issuer/audience/scadenza e scope minimo per operazione. Non inoltrare il bearer dell'utente; i client M2M restano separati dai client Keycloak Admin API.
+
+Gli endpoint interni usano gli stessi DTO/error envelope solo quando appropriato; niente accesso diretto al DB/schema di un altro servizio. Le chiamate con effetti devono avere timeout esplicito e retry solo se idempotenti; per le POST ritentabili usare una chiave di idempotenza stabile. Path, audience/scope esatti, timeout e policy di retry sono ancora da approvare.
 
 ## 6. Flussi di integrazione
 
@@ -497,8 +517,8 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 
 | ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
 |---|---|---|---|
-| T-01 | Frontend/API routing | Host distinti confermati; path API per servizio e policy CORS ancora proposti | Confermare path (`/catalog`, `/releases`, `/integrations`), CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
-| T-02 | API | HTTP JSON REST; percorsi e DTO della §5 | Confermare convenzioni, versionamento, errori e API interne tra i tre servizi. |
+| T-01 | Frontend/API routing | Host distinti confermati; prefissi `/catalog`, `/releases`, `/integrations` con major version per servizio proposti | Confermare path versionati, CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
+| T-02 | API | HTTP JSON REST; proposta major version per servizio, RFC 9457 Problem Details e endpoint interni M2M isolati dal routing pubblico | Confermare versione/path, schema Problem Details, mapping HTTP/codici Axon, audience/scope interne, timeout e retry idempotenti. |
 | T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
