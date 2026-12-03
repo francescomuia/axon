@@ -766,7 +766,7 @@ Usa lo stesso controllo di esistenza/appartenenza alla macro-app (`404`/`422 ENV
 
 ### 5.7 Contratti request/response: membership (bozza)
 
-Riservato a `AXON_ADMIN` (JWT utente con ruolo admin); i membri della macro-app non usano questi endpoint. Keycloak resta la fonte authoritative della membership; `axon-catalog` mantiene solo il registro operativo delle richieste (`keycloak_membership_operation`: stato desiderato, idempotency key, tentativi, ultimo errore non sensibile), non una proiezione locale. Scritture con `Idempotency-Key` generata dal client; stessa chiave e stesso body → stessa operazione; stessa chiave con body diverso → `409 IDEMPOTENCY_KEY_REUSED`. Le operazioni sulla stessa coppia (macro-app, utente) vengono serializzate in ordine di creazione per evitare esiti inconsistenti (da confermare in implementazione). Convenzione gruppi candidata: `^/Axon/{macroApplicationId}/{DEVELOPER|TEAM_LEADER}` (da definire con i sistemisti insieme al mapping nei claim).
+Riservato a `AXON_ADMIN` (JWT utente con ruolo admin); i membri della macro-app non usano questi endpoint. Keycloak resta la fonte authoritative della membership; `axon-catalog` mantiene solo il registro operativo delle richieste (`keycloak_membership_operation`: stato desiderato, idempotency key, tentativi, ultimo errore non sensibile), non una proiezione locale. Scritture con `Idempotency-Key` generata dal client; stessa chiave e stesso body → stessa operazione; stessa chiave con body diverso → `409 IDEMPOTENCY_KEY_REUSED`. **Decisione raccolta:** le operazioni membership sulla stessa coppia (macro-app, utente) sono serializzate in ordine di creazione per evitare esiti inconsistenti. Convenzione gruppi candidata: `^/Axon/{macroApplicationId}/{DEVELOPER|TEAM_LEADER}` (da definire con i sistemisti insieme al mapping nei claim).
 
 #### Assegnazione/cambia ruolo
 
@@ -800,9 +800,9 @@ Risposta `200 OK` se lo stato desiderato è stato verificato sincronicamente, op
 
 #### Lettura membri e stato operazioni
 
-`GET /catalog/v1/macro-applications/{macroApplicationId}/members?page=&size=` — legge on-read i gruppi scoped da Keycloak (nessuna proiezione locale); envelope paginato comune; campi minimi `userId`, `username`, `email`, `role`. Solo `AXON_ADMIN` (da confermare se anche i membri della macro-app possono leggere).
+`GET /catalog/v1/macro-applications/{macroApplicationId}/members?page=&size=` — legge on-read i gruppi scoped da Keycloak (nessuna proiezione locale); envelope paginato comune; campi minimi `userId`, `username`, `email`, `role`. **Decisione raccolta:** lettura consentita ad `AXON_ADMIN` e ai membri della macro-app.
 
-`GET /catalog/v1/membership-operations/{operationId}` — polling della UI; solo `AXON_ADMIN`; DTO operazione sopra; `404` se assente. `GET /catalog/v1/membership-operations?state=PENDING&page=&size=` — elenco delle operazioni in corso/da verificare per la consolle admin (include `attentionRequired: true`); solo `AXON_ADMIN`. `POST /catalog/v1/membership-operations/{operationId}/retry` — nuovo tentativo esplicito dopo segnalazione ad `AXON_ADMIN`; accoda il reconciler per quell'operazione; `200 OK` con DTO aggiornato; non ripetibile su operazioni `COMPLETED` (`409` `MEMBERSHIP_OPERATION_STATE_CONFLICT`, nuovo codice stabile proposto).
+`GET /catalog/v1/membership-operations/{operationId}` — polling della UI; solo `AXON_ADMIN`; DTO operazione sopra; `404` se assente. `GET /catalog/v1/membership-operations?state=PENDING&page=&size=` — elenco delle operazioni in corso/da verificare per la consolle admin (include `attentionRequired: true`); solo `AXON_ADMIN`. `POST /catalog/v1/membership-operations/{operationId}/retry` — nuovo tentativo esplicito dopo segnalazione ad `AXON_ADMIN`; accoda il reconciler per quell'operazione; `200 OK` con DTO aggiornato; non ripetibile su operazioni `COMPLETED` (`409` `MEMBERSHIP_OPERATION_STATE_CONFLICT` (codice stabile confermato)).
 
 #### Ricerca utenti (candidato, subordinato a verifica)
 
