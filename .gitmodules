@@ -1,3 +1,18 @@
 [submodule "axon-poc"]
 	path = axon-poc
 	url = git@github.com:francescomuia/axon-poc.git
+[submodule "axon-catalog"]
+	path = axon-catalog
+	url = git@github.com:francescomuia/axon-catalog.git
+[submodule "axon-integrations"]
+	path = axon-integrations
+	url = git@github.com:francescomuia/axon-integrations.git
+[submodule "axon-release"]
+	path = axon-release
+	url = git@github.com:francescomuia/axon-release.git
+[submodule "axon-web"]
+	path = axon-web
+	url = git@github.com:francescomuia/axon-web.git
+[submodule "axon-common"]
+	path = axon-common
+	url = git@github.com:francescomuia/axon-common.git
