@@ -379,7 +379,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 | GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live (token OAuth utente, verifica membership via Catalog) e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live (contratti in §5.9). |
 | Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita (contratti in §5.3 e §5.4). |
 | Promozioni | `POST /releases/v1/{id}/promotions`, `POST /releases/v1/{id}/targets`, `POST /releases/v1/{id}/complete` e `GET /releases/v1/{id}/promotions`; server-authoritative, autorizzate per Team Leader scoped alla macro-app (contratti in §5.6). |
-| Jira | Sotto `/integrations/v1/jira`: validazione JQL via token tecnico (§5.9), gestione JQL e ricerca incident foreground via OAuth 3LO subordinata al gate T-08; configurazione tecnica Jira autorizzata ai membri della macro-app. |
+| Jira | Sotto `/integrations/v1/jira`: validazione JQL e contratti del token tecnico (registrazione/sostituzione/revoca) via token tecnico (§5.9), gestione JQL e ricerca incident foreground via OAuth 3LO subordinata al gate T-08; configurazione tecnica Jira autorizzata ai membri della macro-app. |
 | Notifiche | Consultazione notifiche in-app sotto `/integrations/v1/notifications` (§5.9); nessuna API deve esporre credenziali SMTP o Jira. |
 
 ### 5.1 Convenzioni API comuni — decisioni raccolte e dettagli aperti
@@ -936,6 +936,37 @@ La validazione usa il token tecnico read-only della macro-app (`jira_macro_appli
 
 Gli endpoint gate-blocked non sono esposti in ambienti pre-gate se non nella misura necessaria alle prove autorizzate.
 
+#### Token tecnico Jira (background) — contratti
+
+JWT utente; solo `DEVELOPER` o `TEAM_LEADER` scoped alla macro-app (decisione raccolta; `AXON_ADMIN` non interviene sul contenuto). Il valore del token non viene mai restituito in chiaro.
+
+`PUT /integrations/v1/jira/macro-applications/{macroApplicationId}/technical-token` — registra o sostituisce il token tecnico e la sua scadenza. Body (`expiresOn` obbligatoria — D-06):
+
+```json
+{ "token": "<token-tecnico-read-only>", "expiresOn": "<YYYY-MM-DD>" }
+```
+
+`204 No Content`. Il valore è cifrato (AES-GCM applicativa, `keyVersion`) prima del salvataggio; alla sostituzione le consegne `PENDING` della vecchia scadenza passano a `SUPERSEDED` (D-08) e il promemoria riparte per la nuova scadenza. Audit `JIRA_TECHNICAL_TOKEN_REGISTERED` / `JIRA_TECHNICAL_TOKEN_REPLACED`.
+
+`GET /integrations/v1/jira/macro-applications/{macroApplicationId}/technical-token` — solo metadati, mai il valore:
+
+```json
+{
+  "macroApplicationId": "<id>",
+  "expiresOn": "<YYYY-MM-DD>",
+  "masked": true,
+  "createdAt": "<timestamp>",
+  "createdBy": "<sub-keycloak>",
+  "updatedAt": "<timestamp>",
+  "updatedBy": "<sub-keycloak>",
+  "reminder": { "deliveryState": "PENDING|SENT|NONE" }
+}
+```
+
+`404 RESOURCE_NOT_FOUND` se non configurato. Il blocco `reminder` è opzionale/di convenienza per la UI.
+
+`DELETE /integrations/v1/jira/macro-applications/{macroApplicationId}/technical-token` — revoca: rimuove il token cifrato, disattiva il promemoria (consegne `PENDING` → `SUPERSEDED`), audit `JIRA_TECHNICAL_TOKEN_REVOKED` (decisione raccolta: incluso). `204 No Content`.
+
 ### 5.10 Timeout, retry e comportamento di errore nelle chiamate sincrone (decisioni raccolte)
 
 Queste regole valgono per le chiamate interattive UI→API e per le chiamate server-to-server. **Regole comuni:**
@@ -1054,11 +1085,36 @@ Flussi approvati:
 
 **Da concordare dopo il gate:** dove avviene il callback 3LO e quale componente conserva eventuali token refresh. Non richiedere o inserire segreti nel repository o in chat; le credenziali di test vanno gestite dall'utente nei canali previsti.
 
-### 6.4 SMTP e reminder
+### 6.4 SMTP e reminder (decisioni raccolte)
 
-Quarkus invia l'email usando SMTP aziendale con TLS e autenticazione. Host, porta, modalità TLS e mittente sono configurazioni non segrete; credenziali solo in Kubernetes Secret tramite il canale concordato. Il job giornaliero seleziona le scadenze nella finestra a sette giorni e risolve i membri via Keycloak Admin API. Se manca un'email valida o `emailVerified` non è true, l'utente riceve comunque la notifica in-app e il mancato invio email è auditato.
+Quarkus invia l'email usando SMTP aziendale con TLS e autenticazione. Host, porta, modalità TLS e mittente sono configurazioni non segrete; credenziali solo in Kubernetes Secret tramite il canale concordato. Il lavoro è diviso in **ciclo di vita del token tecnico** (chi può registrarlo, come viene custodito) e **promemoria di scadenza** (chi riceve cosa, quando e come si gestiscono i fallimenti).
 
-**Proposta implementativa da approvare:** registrare prima la consegna prevista con chiave univoca (macro-app, scadenza, utente, canale), poi inviare; retry solo sugli errori transitori, mantenendo l'idempotenza. L'orario e il fuso sono configurabili per ambiente. Il meccanismo di coordinamento tra repliche va concordato prima di aumentare oltre la replica iniziale.
+#### Ciclo di vita del token tecnico (US-06, T-06)
+
+`jira_macro_application_config` (owner `axon-integrations`): `macroApplicationId` univoca, `encryptedValue` cifrato applicativamente (AES-GCM), `keyVersion`, `expiresOn` (data, **obbligatoria** — D-06), `createdAt/By`, `updatedAt/By`. Il valore in chiaro non viene restituito dopo il salvataggio (la UI mostra solo scadenza e maschera) e non entra nei log. La cifratura/decifratura avviene solo in `axon-integrations`; la chiave e le versioni vivono in un Kubernetes Secret (`keyVersion` per la rotazione); il valore viene ricifrato con la chiave corrente a ogni salvataggio; versioni precedenti restano utilizzabili finché i record non sono migrati.
+
+Decisione raccolta: possono registrare/sostituire/revocare il token tecnico solo gli utenti `DEVELOPER` o `TEAM_LEADER` scoped alla macro-app (coerente con la configurazione JQL, §5.9); `AXON_ADMIN` non interviene sul contenuto del token. Revoca (`DELETE`) rimuove il token cifrato, disattiva il reminder e produce audit `JIRA_TECHNICAL_TOKEN_REVOKED`. Audit su registrazione/sostituzione/revoca, senza valore. Contratti HTTP in §5.9.
+
+#### Promemoria di scadenza (US-07, D-06…D-09, T-07)
+
+Flusso giornaliero (orario e fuso configurabili per ambiente):
+
+1. **Selezione:** per ogni config con `expiresOn ≥ oggi` ed entro i prossimi 7 giorni, se `oggi ≥ expiresOn − 7` e nessuna consegna `SENT`/`PENDING` esiste per `(macroApplicationId, expiresOn)` — copre sia il T−7 esatto sia il **catch-up** per registrazioni tardive (token registrato a meno di 7 giorni dalla scadenza: promemoria al primo job utile, con audit). Le scadenze già passate non generano promemoria retroattivi.
+2. **Risoluzione membri:** lettura dei membri via Keycloak Admin API (`axon-integrations-admin`, `view-members` FGAP sul ramo `/Axon`; `sub` UUID come soggetto). Se Keycloak non risponde o l'elenco è incompleto: **nessuna consegna per quella macro-app** (niente invii parziali, D-09); retry ogni 30 minuti dentro la finestra del giorno (configurabile); a finestra terminata: consegne `FAILED` con motivo, audit `REMINDER_FAILED`, notifica in-app agli `AXON_ADMIN` con macro-app e scadenza (senza dati sensibili) per richiedere intervento.
+3. **Consegne:** per ogni membro, una riga `in-app` (sempre) e una riga `email` se `email` presente e `emailVerified=true`; altrimenti la riga `email` viene registrata come `SKIPPED` con motivo `MISSING_EMAIL` | `UNVERIFIED_EMAIL` (mancato invio auditato, D-07). La notifica in-app usa `type: JIRA_TOKEN_EXPIRING` (§5.9).
+4. **Invio idempotente:** prima si registra la riga `PENDING` con vincolo univoco `(macroApplicationId, expiresOn, userSubject, channel)` (insert-then-send), poi si invia; retry solo su errori transitori, entro la finestra del giorno. Stati finali: `PENDING` → `SENT` oppure `FAILED`/`SKIPPED` (o `SUPERSEDED`, sotto).
+5. **Sostituzione token/scadenza (D-08):** alla replace di token o `expiresOn`, le consegne `PENDING` riferite alla vecchia scadenza passano a `SUPERSEDED` e non vengono inviate; le notifiche già consegnate per la vecchia scadenza restano come storico; il nuovo ciclo parte dalla nuova `expiresOn` (o subito per catch-up).
+
+**Coordinamento tra repliche (T-07):** direzione raccolta: usare l'estensione Quarkus **`quarkus-quartz`** (implementa l'API `quarkus-scheduler` su Quartz) con store JDBC in cluster su PostgreSQL (`quarkus.quartz.clustered=true`, `quarkus.quartz.store-type=jdbc-cmt`, delegate PostgreSQL; un solo nodo esegue il trigger per ogni finestra). Le tabelle Quartz si applicano via script Flyway/Liquibase ufficiale (gestito dall'owner dello schema). La documentazione Quarkus marca l'estensione come *preview*: al momento dell'adozione va verificata la maturità/stabilità della versione scelta; in alternativa, lock advisory PostgreSQL custom per la singola finestra. In ogni caso l'idempotenza di consegna (vincolo univoco) non dipende da Quartz, quindi un doppio-fire non produce doppi invii.
+
+#### Test dei destinatari (T-14, vedi anche §8.1)
+
+- email presente + `emailVerified=true` → riga email `SENT`;
+- email mancante o `emailVerified=false` → notifica in-app creata, riga email `SKIPPED` con motivo, audit; nessuna email inviata;
+- Keycloak non disponibile o risoluzione incompleta → zero consegne per la macro-app; dopo la finestra → `FAILED` + `AXON_ADMIN` avvisati via in-app; nessun invio parziale;
+- sostituzione token/scadenza → nessuna consegna `PENDING` della vecchia scadenza; la nuova è gestita al T−7;
+- una sola consegna per `(macro-app, scadenza, utente, canale)` anche con doppio trigger;
+- scadenza già passata → nessun invio retroattivo.
 
 ## 7. Sicurezza, audit e gestione degli errori
 
@@ -1114,15 +1170,15 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
-| T-06 | Token Jira | Token tecnici e refresh token cifrati lato applicazione in PostgreSQL; chiave via Kubernetes Secret | Confermare lifecycle/rotazione dopo la verifica Jira 3LO; scelta del formato/schema e versionamento chiavi in progettazione. |
-| T-07 | Reminder | Tabella consegne idempotenti e retry limitati | Confermare semantica di retry e coordinamento quando si introducono più repliche. |
+| T-06 | Token Jira | Decisione raccolta: `jira_macro_application_config` con valore cifrato AES-GCM applicativa, `keyVersion`, `expiresOn` obbligatoria; ricifratura con chiave corrente a ogni salvataggio; lifecycle registrazione/sostituzione/revoca (`DELETE`) in §5.9 e §6.4; nessun valore in risposte/log; membri Dev/Team Leader possono gestire il proprio config. | Confermare con i sistemisti custodia/rotazione della chiave nel Secret (accesso solo ad `axon-integrations`); rivedere i refresh token quando/ se il 3LO sarà adottato (gate T-08). |
+| T-07 | Reminder | Decisione raccolta: insert-then-send con vincolo univoco `(macroApplicationId, expiresOn, userSubject, channel)`; retry solo transitori entro la finestra del giorno (ogni 30 min, configurabile); a finestra terminata `FAILED` + in-app agli `AXON_ADMIN`; sostituzione scadenza → `SUPERSEDED` (D-08); scadenze passate nessun invio; multi-replica: direzione `quarkus-quartz` clustered JDBC su PostgreSQL (preview da valutare), altrimenti advisory lock; idempotenza indipendente da Quartz. | Verificare maturità/stabilità di `quarkus-quartz` alla versione scelta e meccanismo di coordinamento in implementazione; fissare retention delle consegne. |
 | T-08 | Jira 3LO | Analisi chiusa su richiesta utente, ma verifica 3LO non eseguita: callback HTTPS di test non predisposto | Prima di implementare il foreground, riaprire e superare i test 3LO (callback, PKCE/state, permessi issue, refresh/revoca e assenza token in browser/log) oppure concordare esplicitamente il fallback API token per l'MVP. |
 | T-09 | Errori integrazioni | Decisione raccolta: errore/indisponibilità sempre distinti da esito vuoto (§5.8); comportamento UI e criteri di retry per ogni integrazione fissati in §5.10; retry solo dove idempotente. | Verificare i criteri di retry delle integrazioni non coperte dai contratti (per esempio SMTP in invio, adapter GitLab rate-limit) in fase di integrazione. |
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
 | T-11 | Trasporto eventi | Asincrono; outbox/inbox, at-least-once. RabbitMQ primo candidato, Artemis alternativa. Quarkus 4.0.1 scelto solo per PoC locale; non è baseline di produzione. Guida: [`docs/poc-broker-locale-quarkus-4.md`](poc-broker-locale-quarkus-4.md). | Eseguire il harness usa-e-getta sulla workstation con Java, Maven Wrapper e Docker/Podman compatibile. PoC locale non chiude HA/persistenza Kubernetes, TLS/secret management o runbook, da validare con sistemisti. |
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni; timeout/retry (5s letture/10s scritture; upstream 5s; by-repository-ref 2s; nessun retry server-side automatico; 1 retry UI automatico solo sulla creazione Release) e comportamento UI per ogni errore fissati in §5.10. | Validare i valori di timeout nei test di integrazione (ambiente reale/cluster) e in fase di collaudo. |
 | T-13 | Contratto sincrono Catalog → Release | Decisioni raccolte: revisione letta dal form verificata dal Catalog; reservation/fencing rigorosa, `axon-catalog` riconciliatore, niente sblocco automatico su timeout, più reservation concorrenti ammesse, modifiche al contesto durante `HELD` rifiutate con `409` retryable; idempotency key generata dal client (Angular) e riusata nei retry; `201` dopo il commit locale con riconciliazione asincrona; DTO minimale, `reservationId` non esposto, `catalogRevision` stringa opaca; codici `CATALOG_REVISION_CONFLICT`, `CATALOG_CONTEXT_RESERVED`, `IDEMPOTENCY_KEY_REUSED`, `RESERVATION_STATE_CONFLICT`, `SNAPSHOT_INVALID`; complete/cancel distinti idempotenti; estensioni Problem Details `code`/`correlationId`/`retryable`/`currentRevision`/`invalidParams`; `release-operations` solo per `axon-catalog` con scope `read:release-operations`; retry riconciliatore backoff crescente poi ogni 5 min indefinito; allarme a 15 min ed escalation a 1h; janitor conservativo per `PREPARING` orfane (24h + verifica assenza reservation); reservation e mutation serializzate nella stessa transazione DB; contratti HTTP completi in §5.3–§5.8. | Fissare i dettagli fisici (algoritmo/collisione hash di `catalogRevision`, lock/isolamento, canale allarme/escalation, soglia janitor) col DBA/sistemisti. |
-| T-14 | Destinatari reminder | Lettura membri via Admin API, senza copia locale; retry limitati alla finestra e nessun invio parziale; email solo se presente e verificata, altrimenti in-app e audit mancato invio | Testare che indirizzi mancanti/non verificati non ricevano email e che il mancato invio sia auditato; verificare l'escalation dopo la finestra. |
+| T-14 | Destinatari reminder | Decisione raccolta: lettura membri via Admin API `view-members` FGAP `/Axon`, senza copia locale; retry limitati alla finestra; nessun invio parziale; email solo se presente e `emailVerified=true`, altrimenti in-app + `SKIPPED` con motivo + audit; a finestra terminata `FAILED` + avviso in-app agli `AXON_ADMIN`. | Eseguire i test dei destinatari secondo i criteri fissati in §6.4 (mancanti/non verificati, risoluzione incompleta, sostituzione scadenza, doppio trigger, scadenza passata). |
 | T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
 | T-16 | Gate GitLab callback | GitLab self-managed 19.5; PKCE/tag verificati; redirect aggiungibile; client secret presente; scope deciso `read_api`; documentazione 19-5-stable conferma refresh/revoca | Predisporre callback HTTPS attendibile e fare test end-to-end dell'istanza/app: code exchange PKCE lato backend, persistenza cifrata, refresh con rotazione, revoca e assenza segreti in browser/log. |
 | T-17 | Client Keycloak Admin API | Su 26.8.2 test riportati: `manage-members` Axon 204 e fuori ramo 403; `view-members` lettura 200 e delete 403; client Admin separati | Confermare il privilegio minimo per ricerca utente di `axon-catalog`; ripetere i test sul realm target prima di provisioning definitivo; mai `realm-admin`. |
