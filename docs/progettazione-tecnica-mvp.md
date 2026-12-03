@@ -1,14 +1,14 @@
-# Progettazione tecnica MVP Axon — bozza per revisione
+# Progettazione tecnica MVP Axon
 
-**Stato:** bozza tecnica, non ancora approvata. Traduce le decisioni funzionali condivise in una proposta implementabile; non avvia il coding e non rende vincolanti le proposte indicate come tali.
+**Stato:** approvata dall'utente il 1 dicembre 2026 (decisione raccolta). È la baseline implementabile di Axon. Il superamento dei gate T-08 (Jira 3LO) e T-16 (callback GitLab) non è condizione di approvazione; resta prerequisito all'implementazione dei soli flussi subordinati (§5.9, §11). Le verifiche con sistemisti/DBA elencate in §10 restano prerequisiti di implementazione per le rispettive aree, non condizioni di approvazione.
 
 **Riferimenti:** [Analisi architetturale e decisioni](analisi-preliminare-costruzione-axon.md), [specifica MVP e criteri di accettazione](specifica-mvp-scenari-criteri-accettazione.md), [inventario Tutor](tutor-inventario-iniziale.md).
 
-## 1. Scopo e regole della bozza
+## 1. Scopo e regole
 
-Questa bozza serve a concordare confini applicativi, modello dati, API, sicurezza, integrazioni e verifiche prima di implementare Axon. Le decisioni già approvate sono riportate come vincoli; le scelte non ancora approvate sono etichettate **Proposta** o inserite in §10.
+Questo documento definisce confini applicativi, modello dati, API, sicurezza, integrazioni e verifiche di Axon; è stato approvato dall'utente il 1 dicembre 2026 ed è vincolante per l'implementazione. Le decisioni sono riportate come vincoli; le verifiche residue con sistemisti/DBA e i due gate T-08/T-16 (prerequisiti dei flussi subordinati) sono elencati in §10.
 
-Nessun segreto o token va riportato in questo documento, nel codice, nelle immagini, nei manifest versionati o nei log. La bozza non sceglie framework, servizi o strumenti diversi da quelli già concordati.
+Nessun segreto o token va riportato in questo documento, nel codice, nelle immagini, nei manifest versionati o nei log. Questo documento non introduce framework, servizi o strumenti diversi da quelli già concordati.
 
 ## 2. Vincoli tecnici già concordati
 
@@ -158,7 +158,7 @@ sequenceDiagram
 
 **Decisione raccolta:** se la revisione del catalogo cambia tra la selezione UI e il salvataggio, `axon-release` rifiuta la richiesta con `409`, la UI ricarica il catalogo e chiede di riconfermare lo snapshot. Se il catalogo è indisponibile, la Release non viene salvata; l'errore resta distinto da uno snapshot incompleto.
 
-##### Contratto sincrono `axon-release` ↔ `axon-catalog` (bozza — contratti completi in §5.3)
+##### Contratto sincrono `axon-release` ↔ `axon-catalog` (contratti completi in §5.3)
 
 Le rotte, i DTO e le regole sono dettagliati in §5.3–§5.9; questa sezione resta lo schema logico del flusso. Il formato concreto di errori e codici è fissato in §5.8.
 
@@ -298,7 +298,7 @@ Nomi e schemi sono candidati, non tutti approvati. Per `ReleaseCreated` non è a
 
 **Modifiche successive — direzione concordata:** una Release `PIANIFICATO` può ancora cambiare note, base e snapshot. Se un consumer deve ricevere tali aggiornamenti, pubblicare un evento (candidato: `ReleaseDraftUpdated`) solo per modifiche persistite e rilevanti per quel consumer, con nuova `aggregateRevision` e record outbox nella stessa transazione. Nessun evento per modifiche UI non salvate; non è necessario notificare modifiche che nessun consumer usa. `ReleaseCreated` descrive solo la revisione iniziale.
 
-**Gestione consegna/errori:** l'outbox publisher ritenta gli errori transitori del broker mantenendo l'evento pending; il consumer applica retry limitati con backoff per errori transitori, registra l'inbox insieme all'effetto locale nella stessa transazione e conferma (ack) al broker solo dopo il commit. Un evento che continua a fallire va in quarantena/DLQ, genera un allarme e può essere rigiocato dopo la correzione; niente scarto silenzioso. Le revisioni, non i timestamp, governano l'ordine logico: consumer e recovery devono rilevare duplicati, revisioni obsolete e salti. Limiti, retention, owner e replay sono fissati nella policy seguente. Nessuna configurazione RabbitMQ è fissata da questa bozza.
+**Gestione consegna/errori:** l'outbox publisher ritenta gli errori transitori del broker mantenendo l'evento pending; il consumer applica retry limitati con backoff per errori transitori, registra l'inbox insieme all'effetto locale nella stessa transazione e conferma (ack) al broker solo dopo il commit. Un evento che continua a fallire va in quarantena/DLQ, genera un allarme e può essere rigiocato dopo la correzione; niente scarto silenzioso. Le revisioni, non i timestamp, governano l'ordine logico: consumer e recovery devono rilevare duplicati, revisioni obsolete e salti. Limiti, retention, owner e replay sono fissati nella policy seguente. Nessuna configurazione RabbitMQ è fissata da questo documento.
 
 ##### Policy outbox generale (decisioni raccolte) e contratto `MembershipChanged`
 
@@ -397,9 +397,9 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 
 L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle transazioni resta da concordare con i DBA e nella progettazione implementativa.
 
-## 5. API applicativa — bozza
+## 5. API applicativa
 
-**Stato:** API HTTP JSON sul host `api.axon.fmuiapps.com`, protette da bearer token OIDC e instradate per prefisso al servizio owner (`/catalog`, `/releases`, `/integrations`). I contratti sono dettagliati in §5.1–§5.10 e incorporano le decisioni raccolte; restano bozze da rivedere prima dell'implementazione. Il versionamento e gli errori comuni sono in §5.1 e §5.8.
+**Stato:** API HTTP JSON sul host `api.axon.fmuiapps.com`, protette da bearer token OIDC e instradate per prefisso al servizio owner (`/catalog`, `/releases`, `/integrations`). I contratti sono dettagliati in §5.1–§5.10 e incorporano le decisioni raccolte; costituiscono la baseline di implementazione. Il versionamento e gli errori comuni sono in §5.1 e §5.8.
 
 | Area | Operazioni indicative |
 |---|---|
@@ -453,9 +453,9 @@ La configurazione deve evitare policy duplicate o header `Access-Control-Allow-O
 
 **Casi di verifica:** origine Axon ammessa per richieste autorizzate; preflight `OPTIONS` senza token per una richiesta con `Authorization`; origine non ammessa senza header CORS permissivo; errori `401`/`409` leggibili dal browser; nessun endpoint interno raggiungibile dall'Ingress. Restano da concordare/verificare i metodi e header effettivamente necessari, `Access-Control-Max-Age`, origini per dev/staging e la compatibilità della policy con l'NGINX Ingress target.
 
-### 5.3 Contratti request/response: contesto Catalog e creazione Release (bozza)
+### 5.3 Contratti request/response: contesto Catalog e creazione Release
 
-I path, DTO ed esempi sotto rendono operativi i contratti già discussi; sono proposte da rivedere prima dell'implementazione. Gli endpoint pubblici seguono la convenzione per-service `/catalog/v1` e `/releases/v1`; gli interni sono service-to-service su rete privata, fuori dall'Ingress.
+I path, DTO ed esempi sotto rendono operativi i contratti già discussi; sono la baseline per l'implementazione. Gli endpoint pubblici seguono la convenzione per-service `/catalog/v1` e `/releases/v1`; gli interni sono service-to-service su rete privata, fuori dall'Ingress.
 
 #### Lettura del release-context da Catalog
 
@@ -587,7 +587,7 @@ dove `state` è `PREPARING`, `COMMITTED` (con `releaseId` e `reservationId`) o `
 
 Gli errori usano RFC 9457 (`application/problem+json`) e i codici Axon stabili. Oltre ai conflitti sopra, si prevedono `422 SNAPSHOT_INVALID` senza salvataggio e `503`/`504` se Catalog è indisponibile prima della reservation; non deve restare una Release parziale. **Decisione raccolta:** il `201` scatta dopo il commit locale di Release e snapshot; la finalizzazione reservation procede in modo asincrono e il Catalog resta fenced fino alla riconciliazione. **Decisione raccolta:** i codici stabili per questi conflitti sono `CATALOG_REVISION_CONFLICT`, `CATALOG_CONTEXT_RESERVED` (con `retryable: true`), `IDEMPOTENCY_KEY_REUSED`, `RESERVATION_STATE_CONFLICT` e `SNAPSHOT_INVALID`. **Decisione raccolta (§5.4):** `RELEASE_STATE_CONFLICT` (409), `COMPARISON_NO_BASE` (409) e `BASE_RELEASE_INVALID` (422) sono confermati come codici stabili. **Decisioni raccolte:** DTO release-context minimale confermato; `reservationId` non esposto pubblicamente; `catalogRevision` come stringa opaca rigenerata a ogni modifica del contesto; endpoint complete/cancel distinti idempotenti (`204`) con `409 RESERVATION_STATE_CONFLICT` su transizione incompatibile; estensioni Problem Details `code`, `correlationId`, `retryable`, `currentRevision` (solo conflitti di revisione) e `invalidParams` (solo snapshot non valido); query `release-operations` limitata ad `axon-catalog` con scope `read:release-operations`. Restano da fissare l'algoritmo/collisione della `catalogRevision`.
 
-### 5.4 Contratti request/response: dettaglio, modifica, manifest e confronto di Release (bozza)
+### 5.4 Contratti request/response: dettaglio, modifica, manifest e confronto di Release
 
 JWT utente per tutti e quattro gli endpoint; membership `DEVELOPER` o `TEAM_LEADER` scoped alla macro-app della Release. Le promozioni e le transizioni di stato (`PIANIFICATO` → `IN CORSO` → `COMPLETATO`, aggiunta target) sono in §5.6.
 
@@ -673,7 +673,7 @@ Il manifest non viene persistito: è derivato dalla Release al momento della let
 
 Un componente è `modified` quando il tag differisce tra base e Release; un componente presente in una sola delle due è `modified` con il tag mancante reso `null`. La risposta evidenzia il sottoinsieme modificato per il rilascio indipendente (B-04/B-05). Nessun calcolo automatico della base da SemVer/data (B-02). Il caso di assenza di base è mostrato esplicitamente, senza fingere un confronto inesistente (A-06).
 
-### 5.5 Contratti request/response: macro-applicazioni, componenti e ambienti (bozza)
+### 5.5 Contratti request/response: macro-applicazioni, componenti e ambienti
 
 JWT utente per tutti gli endpoint; membership scoped alla macro-app per componenti/ambienti (`DEVELOPER` o `TEAM_LEADER`, secondo A-12) e `AXON_ADMIN` per amministrazione globale (A-14, senza permessi Team Leader impliciti). La lista delle macro-app mostra solo le proprie, salvo `AXON_ADMIN` che le vede tutte. Nessuna cancellazione in MVP (la disattivazione componenti è fuori MVP). **Decisione raccolta:** `CATALOG_NAME_CONFLICT` (409) con `invalidParams` che indica il campo in conflitto (codice stabile confermato). Convenzione di paginazione confermata: parametri `page` (0-based, default `0`) e `size` (default `20`, massimo `100`); envelope `{ "items": [...], "page": 0, "size": 20, "totalItems": 123 }` e ordinamento deterministico per nome.
 
@@ -743,7 +743,7 @@ Sotto `/catalog/v1/macro-applications/{macroApplicationId}/environments` — ste
 
 Gli ambienti non hanno ordine implicito e non si mappano destinazioni condivise (regola di dominio). Aggiunta e rinomina alterano `catalogRevision` e sono bloccate durante `HELD` (`409 CATALOG_CONTEXT_RESERVED`). `name` univoco per macro-app → `409 CATALOG_NAME_CONFLICT`.
 
-### 5.6 Contratti request/response: promozioni, target e completamento (bozza)
+### 5.6 Contratti request/response: promozioni, target e completamento
 
 JWT utente; solo Team Leader scoped alla macro-app (Developer esclusi, `AXON_ADMIN` senza permessi impliciti). Tutti gli endpoint sono server-authoritative; gli audit registrano autore e timestamp. Nessuna cancellazione/revoca di promozioni in MVP.
 
@@ -797,7 +797,7 @@ Usa lo stesso controllo di esistenza/appartenenza alla macro-app (`404`/`422 ENV
 | `COMPLETATO` | complete | `200 OK` idempotente |
 | `PIANIFICATO` | complete | `409 TARGET_NOT_PROMOTED` |
 
-### 5.7 Contratti request/response: membership (bozza)
+### 5.7 Contratti request/response: membership
 
 Riservato a `AXON_ADMIN` (JWT utente con ruolo admin); i membri della macro-app non usano questi endpoint. Keycloak resta la fonte authoritative della membership; `axon-catalog` mantiene solo il registro operativo delle richieste (`keycloak_membership_operation`: stato desiderato, idempotency key, tentativi, ultimo errore non sensibile), non una proiezione locale. Scritture con `Idempotency-Key` generata dal client; stessa chiave e stesso body → stessa operazione; stessa chiave con body diverso → `409 IDEMPOTENCY_KEY_REUSED`. **Decisione raccolta:** le operazioni membership sulla stessa coppia (macro-app, utente) sono serializzate in ordine di creazione per evitare esiti inconsistenti. Convenzione gruppi candidata: `^/Axon/{macroApplicationId}/{DEVELOPER|TEAM_LEADER}` (da definire con i sistemisti insieme al mapping nei claim).
 
@@ -845,7 +845,7 @@ Risposta `200 OK` se lo stato desiderato è stato verificato sincronicamente, op
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo (access token breve, target 5–10 minuti; da confermare con i sistemisti). Il dispatcher broker dell'outbox resta disattivato finché non è identificato un consumer/caso d'uso MVP; retention, ownership e replay del backlog vanno definiti prima di attivarlo.
 
-### 5.8 Problem Details: formato comune e codici stabili (bozza)
+### 5.8 Problem Details: formato comune e codici stabili
 
 **Decisioni raccolte:** formato RFC 9457 (`application/problem+json`); `type` = `https://axon.fmuiapps.com/problems/<slug>`, dove lo slug è coerente con il `code` (la URI identifica il problema, non deve risolvere a una pagina); `title` stabile in inglese, `detail` in inglese e sicuro (niente stack trace, SQL, token, body upstream o dati personali non necessari); `instance` = path della richiesta; estensioni comuni `code` (stabile) e `correlationId` (generato server-side, riverberato anche nell'header di risposta `X-Correlation-Id`); la UI localizza per `code`. `retryable` (booleano) presente su tutti i `409`/`503`/`504`, omessa altrove. `Retry-After` su `429` e dove pertinente su `503`/`504`. `invalidParams` è un array `{ "name": "<campo>", "reason": "<motivo stabile>" }` con `reason` machine-readable (`missing`, `extra`, `invalid`, `conflicts-with`).
 
@@ -904,7 +904,7 @@ Esempio completo (`CATALOG_REVISION_CONFLICT`):
 
 I client decidono sullo `status` e sul `code`, non analizzano `detail`. Gli errori delle dipendenze interne sono tradotti nel Problem Details Axon, senza esporre il body upstream.
 
-### 5.9 Contratti request/response: Integrations (bozza)
+### 5.9 Contratti request/response: Integrations
 
 JWT utente per tutte le chiamate pubbliche sotto `/integrations/v1`; errori RFC 9457 come da §5.8; errori di dipendenza upstream mai tradotti in “risultato vuoto” (lista/ricerca vuota è un esito valido e distinto). Le chiamate usate dal flusso di creazione Release devono restare sincrone e veloci; cache/TTL restano scelte implementative.
 
@@ -1181,7 +1181,7 @@ Flusso giornaliero (orario e fuso configurabili per ambiente):
 - SMTP verificato da pod con TLS validato, senza stampare credenziali.
 - Keycloak OIDC testato con account/ruoli di test; nessun account o token incluso nei fixture versionati.
 
-I framework di test e le convenzioni precise di fixture non sono scelti in questa bozza.
+I framework di test e le convenzioni precise di fixture non sono scelti in questo documento.
 
 ## 9. Sequenza di realizzazione proposta
 
@@ -1197,9 +1197,11 @@ Dopo l'approvazione della progettazione e il gate Jira 3LO:
 
 Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 
-## 10. Decisioni tecniche da rivedere insieme
+## 10. Registro delle decisioni tecniche
 
-| ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
+Tutte le decisioni di design sono approvate (1 dicembre 2026). Restano solo le verifiche residue indicate di seguito; nessuna di esse è condizione di approvazione.
+
+| ID | Tema | Design raccolto | Verifiche residue (prerequisiti di implementazione) |
 |---|---|---|---|
 | T-01 | Frontend/API routing | Host distinti, major per servizio, routing per prefisso con path preservato e CORS exact-origin su Ingress API condiviso raccolti | Verificare supporto/configurazione NGINX, metodi/header/max-age, origini dev/staging e CORS Keycloak; host/DNS/TLS da predisporre. |
 | T-02 | API | HTTP JSON REST; major per servizio, RFC 9457, mappatura HTTP comune, codici stabili (generic + dominio) e formato Problem Details fissati in §5.1/§5.8; endpoint interni solo su rete privata con client credentials/audience/TLS; scope `read:release-operations` e `read:catalog-ownership` (confermato) definiti; idempotency client-side adottata; timeout/retry delle chiamate M2M fissati in §5.10. | Definire scope/permessi di eventuali altri endpoint interni; fissare la durata minima di supporto/deprecazione delle major. |
@@ -1225,20 +1227,13 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 
 ## 11. Criterio di approvazione
 
-La progettazione è pronta per il coding quando:
+**Decisione raccolta (1 dicembre 2026):** la progettazione è dichiarata **approvata**. Non si attende il superamento dei gate T-08 (Jira 3LO) e T-16 (callback GitLab) affinché la progettazione sia approvata: restano prerequisiti all'implementazione dei soli flussi subordinati (foreground Jira 3LO/ricerca incident; callback GitLab e lettura tag live), da superare — o da ridiscutere con un'alternativa concordata — prima di attivarli. I contratti subordinati in §5.9 restano in vigore come design, non come autorizzazione a implementarli.
 
-1. l'utente ha approvato o modificato le proposte T-01–T-07, T-09–T-15 e T-17–T-21;
-2. i gate T-08 Jira 3LO e T-16 callback GitLab backend sono superati, oppure è stata concordata un'alternativa per il rispettivo flusso;
-3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
-4. nessun segreto è necessario nel repository per build o test.
+Stato dei criteri di approvazione originali:
 
-### Stato della revisione (1 dicembre 2026)
+1. ✅ L'utente ha dichiarato approvate le decisioni T-01–T-07, T-09–T-15 e T-17–T-21 raccolte nel documento (questa dichiarazione); le verifiche residue con sistemisti/DBA in §10 sono prerequisiti di implementazione, non di approvazione.
+2. ✅ I gate T-08 e T-16 non sono superati (rinviati per decisione dell'utente) e, per decisione raccolta, non bloccano l'approvazione; bloccano solo i rispettivi flussi.
+3. ✅ Modello dati e API sono allineati con i criteri di accettazione della specifica MVP, verificati criterio per criterio (A-01…A-14, B-01…B-07, C-01…C-11, D-01…D-09). Unica divergenza trovata (D-02) riconciliata: la JQL è attiva solo dopo validazione server-side registrata (`incidentJqlStatus`, §5.5/§5.9). A-08 è esplicito in §4.1; D-03 resta subordinato al gate T-08.
+4. ✅ Nessun segreto è necessario per build o test; la scansione dei file tracciati non mostra credenziali; i valori sensibili restano in canali sicuri/Kubernetes Secret.
 
-Revisione completa del documento contro i criteri, senza implicare approvazione (che resta decisione dell'utente):
-
-1. **Proposte T-01…T-21:** le scelte di prodotto e di design sono raccolte nel testo. In attesa di terzi o di verifiche (non di scelte di design): T-01 (verifica Ingress NGINX/CORS con sistemisti), T-02 (durata supporto/deprecazione major), T-04, T-17, T-18, T-19 e T-20 (Keycloak: FGAP sul realm target, path gruppi, lifespan token, audience su tutte le API), T-06 (custodia/rotazione della chiave Secret con sistemisti), T-07 (maturità di `quarkus-quartz` alla versione scelta), T-09 (criteri di retry degli adapter esterni non coperti dai contratti, per esempio SMTP in invio), T-15 e T-16 (custodia e gate GitLab), T-13 (dettagli fisici con i DBA), T-12 (validare i timeout in fase di integrazione), T-14 (eseguire i test dei destinatari di §6.4), T-10 (convenzioni di test in fase implementativa). L'approvazione o modifica puntuale resta all'utente.
-2. **Gate T-08 / T-16:** non superati (rinviati per decisione dell'utente). I contratti subordinati sono marcati in §5.9; il foreground Jira usa al momento solo token tecnico (sfondo) e la lettura tag GitLab resta subordinata al gate del callback.
-3. **Allineamento modello dati/API ↔ specifica:** verificato criterio per criterio (A-01…A-14, B-01…B-07, C-01…C-11, D-01…D-09). Unica divergenza trovata (D-02) riconciliata: la JQL è attiva solo dopo validazione server-side registrata (`incidentJqlStatus`, §5.5/§5.9). A-08 (nessuna pipeline/deployment avviato dal prodotto) è ora esplicito (§4.1). D-03 resta subordinato al gate T-08. Nessun criterio risulta privo di mappatura nel progetto.
-4. **Nessun segreto nel repository:** scansione dei file tracciati senza riscontri (nessuna chiave privata, password, token o client secret in chiaro); il documento non contiene credenziali; i valori sensibili restano in canali sicuri/Kubernetes Secret.
-
-Finché i gate non sono superati e l'approvazione non è dichiarata, questa resta una bozza di analisi tecnica; non contiene codice applicativo e non autorizza il coding.
+Questo documento è la baseline implementabile di Axon: le decisioni in esso raccolte vincolano l'implementazione e le modifiche successive vanno discusse e registrate come nuove decisioni raccolte. Il superamento dei due gate, le verifiche residue in §10 e il modello fisico vanno completati prima dei rispettivi incrementi di implementazione.
