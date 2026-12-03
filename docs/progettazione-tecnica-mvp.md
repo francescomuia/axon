@@ -373,7 +373,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 | Area | Operazioni indicative |
 |---|---|
 | Sessione/utente | `GET /catalog/v1/me`: identità, ruoli scoped e macro-app, senza token esterni. |
-| Macro-app | `GET/POST /catalog/v1/macro-applications`; `GET/PATCH /catalog/v1/macro-applications/{id}` (contratti in §5.5). Creazione consentita a Developer/Team Leader abilitati; il creatore diventa Team Leader della macro-app. |
+| Macro-app | `GET/POST /catalog/v1/macro-applications`; `GET/PATCH /catalog/v1/macro-applications/{id}` (contratti in §5.5). Creazione consentita a qualsiasi Developer/Team Leader; il creatore diventa Team Leader della macro-app. |
 | Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak (contratti in §5.7); `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
 | Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments` (contratti in §5.5); disattivazione componenti fuori MVP. |
 | GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live (token OAuth utente, verifica membership via Catalog) e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live (contratti in §5.9). |
@@ -648,7 +648,7 @@ JWT utente per tutti gli endpoint; membership scoped alla macro-app per componen
 
 #### Macro-applicazioni
 
-`POST /catalog/v1/macro-applications` — richiede ruolo Developer o Team Leader (abilitato) oppure `AXON_ADMIN`; **decisione raccolta:** il creatore viene associato automaticamente come Team Leader della macro-app. Body:
+`POST /catalog/v1/macro-applications` — richiede ruolo Developer o Team Leader, senza altre abilitazioni (decisione raccolta: qualunque utente con quei ruoli), oppure `AXON_ADMIN`; **decisione raccolta:** il creatore viene associato automaticamente come Team Leader della macro-app. Body:
 
 ```json
 { "name": "<nome-unico>", "description": "<optional>" }
@@ -854,7 +854,7 @@ Esempio completo (`CATALOG_REVISION_CONFLICT`):
 | `CATALOG_REVISION_CONFLICT` | 409 | `currentRevision`, `retryable: false` |
 | `CATALOG_CONTEXT_RESERVED` | 409 | `retryable: true` |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | `retryable: false` |
-| `RESERVATION_STATE_CONFLICT` | 409 | `currentState`, `retryable: false` |
+| `RESERVATION_STATE_CONFLICT` | 409 | `currentState` (esteso con lo stato corrente della reservation: `HELD`/`COMPLETED`/`CANCELLED`), `retryable: false` |
 | `SNAPSHOT_INVALID` | 422 | `invalidParams` (componenti `missing`/`extra`), `retryable: false` |
 | `BASE_RELEASE_INVALID` | 422 | `invalidParams` (campo `baseReleaseId`, `reason: invalid` o `conflicts-with`), `retryable: false` |
 | `RELEASE_STATE_CONFLICT` | 409 | `retryable: false` |
@@ -878,7 +878,7 @@ JWT utente per tutte le chiamate pubbliche sotto `/integrations/v1`; errori RFC 
 
 `GET /integrations/v1/gitlab/tags?repositoryRef=<ref>` — JWT utente (membership scoped, verificata dal server, vedi sotto); `repositoryRef` opaco (per esempio `gruppo/progetto`), non un URL con credenziali. `axon-integrations` risolve il `repositoryRef` nella macro-app proprietaria tramite chiamata M2M a `axon-catalog` e verifica che il chiamante sia `DEVELOPER` o `TEAM_LEADER` scoped a quella macro-app (claim del token; nessuna query verso Keycloak):
 
-- `axon-catalog` espone (candidato) `GET /internal/v1/components/by-repository-ref?repositoryRef=<ref>` → `{ componentId, macroApplicationId, name }`, scope minimo (per esempio `read:catalog-ownership`), audience del Catalog, rete privata; `404` se nessuna componente possiede il riferimento.
+- `axon-catalog` espone (candidato) `GET /internal/v1/components/by-repository-ref?repositoryRef=<ref>` → `{ componentId, macroApplicationId, name }`, scope minimo `read:catalog-ownership` (confermato), audience del Catalog, rete privata; `404` se nessuna componente possiede il riferimento.
 - Non membro della macro-app → `403 ACCESS_DENIED`; riferimento non risolvibile → `404 RESOURCE_NOT_FOUND`.
 
 Con autorizzazione verificata, la lettura dei tag usa il token OAuth GitLab delegato dell'utente, custodito cifrato in `axon-integrations`. Risposta:
@@ -926,7 +926,7 @@ La validazione usa il token tecnico read-only della macro-app (`jira_macro_appli
 }
 ```
 
-`type` è un enum stabile; in MVP l'unico valore è `JIRA_TOKEN_EXPIRING` (promemoria scadenza token tecnico). Le email non compaiono qui. `POST /integrations/v1/notifications/{notificationId}/read` → `204 No Content` (segna come letta solo una notifica del chiamante; non esiste mark-as-unread in MVP). `GET /integrations/v1/notifications/unread-count` → `{ "unreadCount": 3 }` (candidato, per il badge UI).
+`type` è un enum stabile; in MVP l'unico valore è `JIRA_TOKEN_EXPIRING` (promemoria scadenza token tecnico). Le email non compaiono qui. `POST /integrations/v1/notifications/{notificationId}/read` → `204 No Content` (segna come letta solo una notifica del chiamante; non esiste mark-as-unread in MVP). `GET /integrations/v1/notifications/unread-count` → `{ "unreadCount": 3 }` (confermato, per il badge UI; solo notifiche del subject autenticato).
 
 #### Gate di integrazione — contratti subordinati (non implementare prima del superamento)
 
