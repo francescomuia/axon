@@ -394,11 +394,11 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 
 #### Endpoint interni service-to-service
 
-**Decisioni già raccolte:** usare OAuth 2.0 client credentials con identità distinta del servizio chiamante, audience della API destinataria e TLS; non inoltrare il bearer dell'utente; mantenere i client M2M separati dai client Keycloak Admin API.
+**Decisioni raccolte:** gli endpoint interni sono accessibili solo sulla rete privata tramite l'indirizzo del servizio e non sono esposti dall'Ingress pubblico né dal browser. Usare OAuth 2.0 client credentials con identità distinta del servizio chiamante, audience della API destinataria e TLS; non inoltrare il bearer dell'utente; mantenere i client M2M separati dai client Keycloak Admin API. La rete privata non sostituisce l'autenticazione e l'autorizzazione applicativa.
 
-Proposta: separare gli endpoint interni dal routing pubblico (per esempio `/internal/v1/...`) e renderli raggiungibili solo tramite indirizzi/servizi privati, non dall'Ingress pubblico o dal browser. Validare issuer, audience, scadenza e scope minimo per operazione. Non consentire accesso diretto al DB/schema di un altro servizio.
+La convenzione di path candidata è `/internal/v1/...` sul servizio destinatario; i path esatti restano da definire. Validare issuer, audience, scadenza e scope minimo per operazione. Non consentire accesso diretto al DB/schema di un altro servizio. Gli errori interni usano RFC 9457 Problem Details come gli errori pubblici, con `detail` sanificato e senza esporre il body grezzo di un servizio upstream.
 
-Le chiamate con effetti devono avere timeout esplicito e retry solo se idempotenti; per le POST ritentabili usare una chiave di idempotenza stabile. Path interni, scope esatti, timeout, policy di retry e uso degli stessi DTO/error envelope interni restano da approvare.
+Le chiamate con effetti devono avere timeout esplicito e retry solo se idempotenti; per le POST ritentabili usare una chiave di idempotenza stabile. Scope esatti, timeout, policy di retry e DTO delle richieste restano da approvare.
 
 ## 6. Flussi di integrazione
 
@@ -520,7 +520,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
 |---|---|---|---|
 | T-01 | Frontend/API routing | Host distinti confermati; major version per servizio (`/catalog/v1`, `/releases/v1`, `/integrations/v1`) raccolta | Confermare CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
-| T-02 | API | HTTP JSON REST; major version per servizio, RFC 9457 e mappatura HTTP comune raccolti; client credentials M2M/audience destinataria/TLS già concordati | Definire codici Axon per endpoint, path/accesso rete degli endpoint interni, scope, timeout e retry idempotenti; fissare policy di compatibilità/deprecazione. |
+| T-02 | API | HTTP JSON REST; major version per servizio, RFC 9457 e mappatura HTTP comune raccolti; endpoint interni solo su rete privata; client credentials M2M/audience destinataria/TLS già concordati | Definire codici Axon per endpoint, path interni, scope, timeout e retry idempotenti; fissare policy di compatibilità/deprecazione. |
 | T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
