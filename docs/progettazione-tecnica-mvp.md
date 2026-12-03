@@ -668,7 +668,7 @@ JWT utente per tutti gli endpoint; membership scoped alla macro-app per componen
 }
 ```
 
-`name` univoco a livello di organizzazione (proposta da confermare); duplicato → `409 CATALOG_NAME_CONFLICT`. `GET /catalog/v1/macro-applications` (lista paginata), `GET /catalog/v1/macro-applications/{macroApplicationId}` (dettaglio, stessi campi del DTO), `PATCH /catalog/v1/macro-applications/{macroApplicationId}` (`name` e/o `description`; last-write-wins con audit autore/timestamp; `name` concorrente invariato → stesso codice di conflitto). Le modifiche alla macro-app non alterano il release-context (che non include nome/descrizione) e non sono fenced.
+`name` univoco a livello di organizzazione (decisione raccolta); duplicato → `409 CATALOG_NAME_CONFLICT`. `GET /catalog/v1/macro-applications` (lista paginata), `GET /catalog/v1/macro-applications/{macroApplicationId}` (dettaglio, stessi campi del DTO), `PATCH /catalog/v1/macro-applications/{macroApplicationId}` (`name` e/o `description`; last-write-wins con audit autore/timestamp; `name` concorrente invariato → stesso codice di conflitto). Le modifiche alla macro-app non alterano il release-context (che non include nome/descrizione) e non sono fenced.
 
 La gestione dei membri (AXON_ADMIN, gruppi Keycloak, `MembershipChanged`) resta fuori da questo contratto.
 
