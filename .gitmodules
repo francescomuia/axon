@@ -1,0 +1,3 @@
+[submodule "axon-poc"]
+	path = axon-poc
+	url = git@github.com:francescomuia/axon-poc.git
