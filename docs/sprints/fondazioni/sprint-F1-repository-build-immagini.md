@@ -30,13 +30,13 @@ Convenzione: ogni task elenca **Sotto-task** in ordine consigliato; gli id `Fn-T
 - **Dipende da:** F1-T01. **Stima:** M.
 
 ### F1-T03 — Baseline toolchain e versioni
-- **F1-T03.1** Registrare in questo ombrello (README o `docs/toolchain.md`): Java 21 (LTS), Node **22 LTS ≥ 22.22.3** (requisito engines Angular 22; vedi T-29), Angular **22.3.x** (`@angular/cli` e framework), Quarkus versione pinned (ultima stabile/LTS verificata con i sistemisti — il 4.0.1 del PoC non è baseline), Maven ultima stabile (via wrapper), npm ≥ 10.
-- **F1-T03.2** `maven-enforcer-plugin` in ciascun backend: `requireJavaVersion` = 21, `requireMavenVersion` ≥ versione pinned; in `axon-web/package.json`: `engines: { node: "^22.22.3 || ^24.15.0", npm: ">=10" }`; `.nvmrc`/`.node-version` = `22` (installazioni fresche risolvono a ≥ 22.22.3; annotare la versione patch esatta al primo scaffold).
+- **F1-T03.1** [x] `docs/toolchain.md` registra la baseline (1 dicembre 2026): Java 21 LTS, Node **22 LTS ≥ 22.22.3**, Angular **22.3.x**, **Quarkus 4.0.1 (baseline pinned del progetto, decisione raccolta 1 dicembre 2026)**, Maven wrapper **3.9.x**, npm ≥ 10; immagine Dev Services PostgreSQL `postgres:18`; esito verifica Dev Services in `docs/toolchain.md`.
+- **F1-T03.2** `maven-enforcer-plugin` in ciascun backend: `requireJavaVersion` = 21, `requireMavenVersion` ≥ 3.9; in `axon-web/package.json`: `engines: { node: "^22.22.3 || ^24.15.0", npm: ">=10" }`; `.nvmrc`/`.node-version` = `22` (installazioni fresche risolvono a ≥ 22.22.3; annotare la versione patch esatta al primo scaffold).
 - **F1-T03.3** Import BOM Quarkus pinned in tutti e tre i backend (`quarkus-bom` o platform properties); stessa versione ovunque.
-- **F1-T03.4 (gate tecnico)** Verifica Dev Services alla versione pinned — prerequisito reale di F1-T05/F3:
-  1. `quarkus.datasource.jdbc.url` **non** impostato in `%dev`/`%test` → `./mvnw quarkus:dev` avvia in automatico PostgreSQL; annotare immagine usata.
-  2. Verificare le proprietà Keycloak Dev Service disponibili: `quarkus.keycloak.devservices.shared`, `quarkus.keycloak.devservices.realm-path`, `quarkus.keycloak.devservices.port`, `quarkus.keycloak.devservices.realm-name` — esistenza, semantica, porta stabile in shared. *[verify]*
-  3. Annotare l'esito (es. issue o nota in `docs/toolchain.md`): se la modalità shared non è adeguata, attivare il fallback compose (F1-T05).
+- **F1-T03.4 — Eseguito (1 dicembre 2026)** Esito annotato in `docs/toolchain.md`:
+  1. PostgreSQL Dev Services: immagine confermata **`postgres:18`** (datasource senza URL in `%dev`/`%test`).
+  2. Proprietà Keycloak Dev Services verificate alla baseline 4.0.1: `shared` (**default `true`, solo dev mode**, riuso via label `quarkus-dev-service-keycloak`, `service-name` default `keycloak`), `realm-path` (lista; il primo valore inizializza il tenant di default), `realm-name` (da impostare sempre), `port` (random di default → fissare `8180` in dev se serve stabile), `access-token-lifespan` (default `10M`; con realm file usare quello del JSON), `image-name` default `quay.io/keycloak/keycloak:26.8.2`, `create-realm`/`create-client` (`true` di default solo in assenza di realm file), `disable-https` disponibile in dev.
+  3. **Modalità shared adeguata** → niente compose; il fallback compose resta solo documentato (F1-T05.7); re-verifica al prossimo bump di Quarkus.
 - **F1-T03.5** Elencare i prerequisiti macchina nel README: container runtime locale (Podman o Docker, compatibile con quarkus devservices/testcontainers), Java 21, Node 22, memoria minima consigliata.
 - **Dipende da:** —. **Stima:** S.
 
@@ -96,7 +96,7 @@ Convenzione: ogni task elenca **Sotto-task** in ordine consigliato; gli id `Fn-T
 
 ## Rischi e note
 
-- Versione Quarkus di produzione da confermare con i sistemisti prima del primo deploy (F1-T03).
+- Baseline Quarkus 4.0.1 confermata (1 dicembre 2026); qualsiasi bump richiede una nuova decisione raccolta (nessun cambio silenzioso al primo deploy).
 - Dev Services: il comportamento shared/realm-import di Keycloak varia tra versioni — F1-T03.4 è un gate; esito negativo ⇒ fallback compose (F1-T05.7), non soluzioni ad-hoc.
 - Orchestrazione submodule: puntatori allineati tra i quattro repo e l'ombrello; `scripts/verify.sh` deve funzionare da clone ricorsivo; convenzione proposta: puntatore aggiornato a ogni tag/release applicativa.
 - Le credenziali di sviluppo in realm-axon.json/`.env.example` devono restare etichettate dev-only; valore reale in repo ⇒ blocco merge (vincolo §1).

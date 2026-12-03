@@ -7,7 +7,7 @@ Questa guida descrive un harness **usa-e-getta**, separato dal codice Axon, per 
 - RabbitMQ: `quarkus-messaging-rabbitmq` / `smallrye-rabbitmq`;
 - ActiveMQ Artemis: `quarkus-messaging-amqp` / `smallrye-amqp` (AMQP 1.0).
 
-La versione scelta è **Quarkus 4.0.1 solo per il PoC**, non una decisione sulla versione di produzione Axon. La release contiene entrambi i connector: [Quarkus 4.0.1](https://github.com/quarkusio/quarkus/releases/tag/4.0.1), [RabbitMQ connector](https://github.com/quarkusio/quarkus/tree/4.0.1/extensions/smallrye-reactive-messaging-rabbitmq), [AMQP connector](https://github.com/quarkusio/quarkus/tree/4.0.1/extensions/smallrye-reactive-messaging-amqp).
+La versione scelta è **Quarkus 4.0.1**, nato come PoC di compatibilità; dal 1 dicembre 2026 (decisione raccolta, F1-T03.4 / T-24) 4.0.1 è diventata la **baseline pinned di tutto il progetto**, non più "solo PoC". La release contiene entrambi i connector: [Quarkus 4.0.1](https://github.com/quarkusio/quarkus/releases/tag/4.0.1), [RabbitMQ connector](https://github.com/quarkusio/quarkus/tree/4.0.1/extensions/smallrye-reactive-messaging-rabbitmq), [AMQP connector](https://github.com/quarkusio/quarkus/tree/4.0.1/extensions/smallrye-reactive-messaging-amqp).
 
 Il PoC locale può verificare compilazione, connessione, invio, ricezione, ack/nack e una semplice deduplicazione in memoria. **Non** dimostra outbox transazionale, deduplicazione persistente, durabilità dopo perdita del disco, HA Kubernetes, TLS/policy di produzione, backup, DLQ/runbook approvati o operatività del broker. Per queste prove servirà un ambiente non-prod autorizzato dai sistemisti.
 
