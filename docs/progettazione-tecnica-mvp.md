@@ -192,6 +192,20 @@ Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione 
 
 **Decisioni raccolte:** `axon-integrations` legge i membri del gruppo Keycloak tramite Admin API al momento dell'invio, senza proiezione locale di dati personali. Se la lettura è incompleta o Keycloak è indisponibile, per quella macro-app non si invia a una lista parziale: si ritenta con backoff soltanto nella finestra configurata di quella data. Le altre macro-app possono proseguire. Se non si risolve entro la finestra, si registra il fallimento e si richiede intervento. Se manca un'email valida o `emailVerified` non è true, l'utente riceve la notifica in-app e il mancato invio email è auditato.
 
+#### Mappa preliminare dei flussi asincroni MVP
+
+Questa mappa confronta i flussi già descritti nei criteri MVP con i candidati evento. È un'analisi dello stato attuale, non introduce nuovi consumer né modifica le decisioni raccolte.
+
+| Flusso | Producer e comportamento attuale/concordato | Consumer MVP identificato | Valutazione broker |
+|---|---|---|---|
+| Creazione/modifica/promozione Release | `axon-release` possiede dati e transizioni; le richieste UI e le validazioni cross-service della creazione sono sincrone. | Nessun consumer asincrono concreto nei criteri MVP consultati. | `ReleaseCreated` e gli altri eventi Release restano candidati; non implementarli/pubblicarli finché non è definito un comportamento consumer. |
+| Modifiche catalogo → creazione Release | `axon-release` legge sincronicamente da `axon-catalog` la composizione authoritative e la revisione; non è prevista una proiezione locale del catalogo. | `axon-release` nella stessa richiesta sincrona, non un consumer di eventi. | Il flusso descritto non richiede un evento broker per il MVP. |
+| Membership Keycloak | `axon-catalog` persiste l'operazione pending, applica/verifica Keycloak e usa un reconciler per i pending; dopo conferma è previsto il completamento con evento outbox `MembershipChanged`. | Nessun servizio consumatore è nominato o collegato a un effetto MVP nelle specifiche attuali. | È l'unico flusso con outbox di evento esplicito nel disegno corrente; va identificato il consumer e il suo effetto, oppure va riesaminata insieme la necessità di pubblicare l'evento nel MVP. La necessità del workflow durevole locale resta distinta da quella del broker. |
+| Reminder scadenza token Jira | `axon-integrations` esegue il job, legge Keycloak e gestisce notifiche in-app/email con stato e idempotenza nel proprio schema. | Il job e i suoi componenti interni allo stesso servizio. | I requisiti attuali non identificano un consumer inter-servizio; la persistenza del job non richiede da sola RabbitMQ. |
+| Letture GitLab/Jira per interazione utente | `axon-integrations` risponde sincronicamente alla UI/API per tag e query. | Richiedente sincrono; nessun consumer di evento. | Nessun flusso broker identificato nei criteri MVP. |
+
+**Esito della ricognizione:** nei criteri MVP esaminati non emerge un consumer concreto per `ReleaseCreated`; nemmeno `MembershipChanged` ha ancora un servizio consumatore indicato, benché l'outbox sia nel disegno concordato. Quindi il passo progettuale utile è chiarire prima il consumer/effetto di `MembershipChanged` e se la pubblicazione broker è richiesta nel MVP. Fino a tale chiarimento, non introdurre consumer fittizi né implementare `ReleaseCreated`; questa mappa non annulla le decisioni già raccolte su persistenza pending, riconciliazione e outbox dopo conferma Keycloak.
+
 #### Eventi di dominio candidati
 
 | Produttore | Evento candidato | Consumatori/uso |
