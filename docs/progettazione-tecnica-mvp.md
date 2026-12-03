@@ -1183,9 +1183,9 @@ Flusso giornaliero (orario e fuso configurabili per ambiente):
 
 I framework di test e le convenzioni precise di fixture non sono scelti in questo documento.
 
-## 9. Sequenza di realizzazione proposta
+## 9. Sequenza di realizzazione
 
-Dopo l'approvazione della progettazione e il gate Jira 3LO:
+Dopo l'approvazione della progettazione (1 dicembre 2026); il gate Jira 3LO riguarda solo il passo 5:
 
 1. **Fondazioni:** repository applicativo, build degli artefatti secondo la suddivisione approvata, configurazione locale, connessione PostgreSQL, Liquibase, OIDC e autorizzazione.
 2. **Vertical slice catalogo:** creare macro-app (creatore → Team Leader), componenti, ambienti e membership amministrata da `AXON_ADMIN`.
@@ -1195,7 +1195,7 @@ Dopo l'approvazione della progettazione e il gate Jira 3LO:
 6. **Reminder:** scheduler, notifica in-app/email e deduplicazione.
 7. **Collaudo Tutor:** eseguire criteri della specifica e preparare solo successivamente il primo deploy manuale.
 
-Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
+Questa sequenza è la baseline di implementazione; i passi 1–4 e 6 non dipendono dai gate T-08/T-16.
 
 ## 10. Registro delle decisioni tecniche
 
