@@ -118,3 +118,4 @@ Aggiungi la configurazione del server inserendo il tuo username GitHub e il Toke
   </servers>
 
 </settings>
+```

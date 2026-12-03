@@ -18,7 +18,7 @@ echo -e "${BLUE}===================================================${NC}"
 echo -e "${BLUE}     AVVIO VERIFICA SUBMODULES (UMBRELLA REPO)     ${NC}"
 echo -e "${BLUE}===================================================${NC}\n"
 
-# Definizione dei moduli backend (aggiorna l'elenco se il 3° backend è axon-release)
+# Definizione dei moduli da verificare: i tre backend di dominio + la libreria comune (stesso comando di verifica)
 BACKEND_MODULES=("axon-catalog" "axon-integrations" "axon-common" "axon-release")
 FRONTEND_MODULE="axon-web"
 
@@ -48,7 +48,7 @@ execute_verify() {
     # Esecuzione comando all'interno del submodule in una subshell
     (
         cd "$module" || exit 1
-        eval "$command"
+        bash -c "$command"
     )
     local status=$?
 
