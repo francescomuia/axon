@@ -47,13 +47,13 @@ Nessuna verifica è richiesta per **Dichiarazione di approvazione** (già data):
 
 - **ID:** `Fn-Tk` (sprint, task). **Owner:** da assegnare all'avvio dello sprint.
 - Ogni task elenca: attività, criteri di accettazione (verificabili), dipendenze, stima.
-- Le scelte non ancora approvate sono marcate **Decisione da prendere** con proposta associata; vanno registrate come decisioni raccolte nel registro (§10) quando chiuse.
+- Le scelte residue sono marcate **Decisione residua** con proposta associata; vanno registrate come decisioni raccolte nel registro (§10) quando chiuse. Le scelte di questa fase sono già raccolte (vedi sotto).
 - Nessun task può introdurre segreti nel repository, nelle immagini o nei log: i valori sensibili arrivano per configurazione (`.env` locale non versionato, placeholder in `.env.example`) o da Kubernetes Secret.
 - DoR (Definition of Ready): dipendenze esterne disponibili o esplicitamente derogate; DoD (Definition of Done): vedi sotto.
 
 ## Definition of Done della fase Fondazioni
 
-1. I tre servizi Quarkus compilano e i test sono verdi con un unico comando (`./mvnw verify` dalla radice); Angular compila/linta (`npm ci && npm run build && npm run lint` da `web/`).
+1. I tre servizi Quarkus compilano e i test sono verdi in ciascun repository (`./mvnw verify`) e da un comando di orchestrazione dalla radice (`scripts/verify.sh`); Angular compila/linta nel proprio repository (`npm ci && npm run build && npm run lint`).
 2. Quattro immagini costruibili in locale (tre backend JVM + frontend statico servito da nginx), eseguibili non-root, con health check.
 3. Ambiente locale riproducibile (compose): PostgreSQL + Keycloak dev-only; i tre servizi si avviano e rispondono a health check; nessun segreto versionato.
 4. Changelog Liquibase per servizio, migrazione zero→baseline verificata automaticamente; strategia expand/contract documentata.
@@ -61,9 +61,13 @@ Nessuna verifica è richiesta per **Dichiarazione di approvazione** (già data):
 6. Problem Details (RFC 9457) comuni con `correlationId`; logging strutturato senza segreti/token.
 7. README di radice aggiornato con quickstart, comandi, confini dei servizi e puntatore al design approvato.
 
-## Domande aperte di fase (da chiudere come decisioni raccolte)
+## Decisioni raccolte (1 dicembre 2026)
 
-1. Luogo del repository applicativo: estensione di questo repository vs. repository applicativo dedicato (proposta: dedicato, questo resta il repo di analisi/design; da confermare).
-2. Struttura monorepo vs multi-repo (proposta: monorepo, vedi F1-T01).
-3. Modalità immagini backend: JVM (proposta iniziale) vs native (ottimizzazione successiva, da decidere con i sistemisti in base ai vincoli di build).
-4. Versioni baseline: Java LTS, Quarkus (il 4.0.1 del PoC non è baseline di produzione), Node LTS — vedi F1-T03.
+Registrate nel registro delle decisioni del design (§10, voci T-22…T-27).
+
+1. **Repository:** quattro repository dedicati (`axon-catalog`, `axon-release`, `axon-integrations`, `axon-web`), collegati come **git submodule** al repository ombrello `francescomuia/axon` (stesso pattern di `axon-poc`). Questo repository resta sede di design, sprint e orchestrazione locale (`compose.yaml`, script di verifica).
+2. **Immagini backend:** modalità JVM iniziale; modalità native valutata in seguito con i sistemisti.
+3. **Baseline toolchain:** Java 21 LTS, Node 22 LTS, Quarkus ultima versione stabile/LTS verificata con i sistemisti (il 4.0.1 del PoC non è baseline di produzione); Maven wrapper.
+4. **Codice condiviso:** libreria comune `axon-common` (sicurezza, Problem Details, logging). **Decisione residua:** meccanismo di pubblicazione/consumo tra repository dedicati (proposta: GitHub Packages Maven); da fissare all'avvio di F1-T02.
+5. **OIDC Angular:** `angular-oauth2-oidc`; token in memoria, Authorization Code + PKCE, refresh in background, niente localStorage/iframe.
+6. **Credenziali di sviluppo:** dev-only, documentate come non-produzione, setup ripetibile con script locale; nessun account reale versionato.

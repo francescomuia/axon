@@ -15,7 +15,7 @@
 - **Dipende da:** F1-T05. **Stima:** M.
 
 ### F3-T02 — Angular: OIDC Authorization Code + PKCE
-- **Attività:** integrare la libreria OIDC per Angular (proposta: `angular-oauth2-oidc`; scelta motivata e registrata): flusso Authorization Code + PKCE verso `auth.axon.fmuiapps.com` in prod e Keycloak locale in dev; token in memoria (niente localStorage/sessionStorage/iframe/session cookie per i token — T-19); refresh in background; guard di rotta; interceptor che inietta `Authorization: Bearer`; logout pulito; gestione `401` (redirect login).
+- **Attività:** integrare la libreria OIDC per Angular (decisione raccolta 1 dicembre 2026: `angular-oauth2-oidc`): flusso Authorization Code + PKCE verso `auth.axon.fmuiapps.com` in prod e Keycloak locale in dev; token in memoria (niente localStorage/sessionStorage/iframe/session cookie per i token — T-19); refresh in background; guard di rotta; interceptor che inietta `Authorization: Bearer`; logout pulito; gestione `401` (redirect login).
 - **Criteri di accettazione:** login/logout funzionano su dev locale; rotta protetta non raggiungibile senza sessione; i token non compaiono in storage accessibile da script né in log della console (verificato); i claim aggiornati si riflettono dopo refresh (T-19).
 - **Dipende da:** F3-T01. **Stima:** L.
 
@@ -31,7 +31,7 @@
 
 ### F3-T05 — Autorizzazione server-side e modulo comune
 - **Attività:** creare `axon-common` (libreria di build condivisa, non servizio): filtro/annotation per ruoli (es. JAX-RS `@RolesAllowed` con mapper F3-T04), catturatore di `SecurityException` → Problem Details; config di default `deny all` in assenza di annotazioni esplicite; ogni servizio dichiara la propria policy sugli endpoint.
-- **Decisione da prendere (proposta raccolta):** modulo comune `axon-common` come unica fonte per sicurezza/Problem Details (evita drift tra i tre servizi); in alternativa, duplicazione minima. Registrata come decisione raccolta.
+- **Decisione raccolta (1 dicembre 2026):** modulo comune `axon-common` come unica fonte per sicurezza/Problem Details (evita drift tra i tre servizi). Con i quattro repository dedicati, `axon-common` è un repository libreria consumato come dipendenza versionata; **decisione residua:** meccanismo di pubblicazione/consumo (proposta: GitHub Packages Maven).
 - **Criteri di accettazione:** endpoint di prova protetto per ogni ruolo; 401 senza token, 403 con ruolo insufficiente, 200/2xx con ruolo corretto per i tre ruoli; nessuna autorizzazione "solo frontend" (il guard Angular è UX, non sicurezza).
 - **Dipende da:** F3-T04. **Stima:** L.
 

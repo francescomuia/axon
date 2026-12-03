@@ -9,19 +9,20 @@
 
 ---
 
-### F1-T01 — Luogo e struttura del repository applicativo
-- **Attività:** decidere se il codice vive in questo repository (con `services/` e `web/`) oppure in un repository applicativo dedicato; decidere monorepo vs multi-repo. In entrambi i casi la suddivisione dei moduli backend resta `axon-catalog`, `axon-release`, `axon-integrations` + `web/` Angular.
-- **Proposta:** repository applicativo dedicato, monorepo: `services/catalog`, `services/release`, `services/integrations`, `web/`. Questo repository resta sede di design e PoC.
-- **Criteri di accettazione:** decisione registrata come decisione raccolta nel registro (§10 del design) o in `docs/adr/0001-*.md`; confini dei tre servizi documentati (responsabilità candidata §3.1).
+### F1-T01 — Struttura dei repository applicativi
+- **Attività:** applicare la decisione raccolta (1 dicembre 2026): creare quattro repository dedicati (`axon-catalog`, `axon-release`, `axon-integrations`, `axon-web`), collegati come **git submodule** al repository ombrello `francescomuia/axon` (stesso pattern di `axon-poc`). Questo repository resta sede di design, sprint e orchestrazione locale.
+- **Confini:** responsabilità di servizio come da §3.1 del design; nessun servizio accede ai dati di un altro; comunicazione solo via API (sincrona) o eventi (asincrona) secondo §3.
+- **Decisione residua:** meccanismo di pubblicazione di `axon-common` (proposta: GitHub Packages Maven); da fissare qui, impatta F1-T02.
+- **Criteri di accettazione:** repository creati con permessi coerenti (push limitato al team); decisione registrata nel registro (§10, T-22); confini e mappa dei quattro repository documentati nel README di radice.
 - **Dipende da:** —. **Stima:** S.
 
-### F1-T02 — Scaffolding monorepo e build multi-modulo
-- **Attività:** creare la struttura scelta in F1-T01; Maven multi-modulo con wrapper commitato (`mvnw`, `.mvn/wrapper/`); moduli Quarkus `axon-catalog`, `axon-release`, `axon-integrations`; `web/` Angular; `.gitignore` (target/, node_modules/, dist/, `.env`); `README.md` di radice con quickstart; `.editorconfig`.
-- **Criteri di accettazione:** `git clone` pulito + `./mvnw verify` passa con i tre servizi compilanti e test di esempio verdi; Angular `npm ci && npm run build` passa; nessun file generato/artefatto versionato.
+### F1-T02 — Scaffolding dei quattro repository e collegamento submodule
+- **Attività:** in ciascun repository dedicato: progetto Quarkus con wrapper commitato (`mvnw`) per i tre servizi; `axon-web` come progetto Angular; `.gitignore` (target/, node_modules/, dist/, `.env`), `.editorconfig`, README con quickstart. Nel repository ombrello `axon`: aggiungere i quattro come submodule; `README.md` di radice con mappa dei submodule e comandi (`git submodule update --init --recursive`); `scripts/verify.sh` che itera i submodule ed esegue `./mvnw verify` per i servizi backend e `npm ci && npm run build && npm run lint` per il web.
+- **Criteri di accettazione:** clone ricorsivo pulito da macchina nuova + `scripts/verify.sh` verde; i puntatori submodule nell'ombrello sono impegnati al commit di ogni repo; nessun file generato versionato.
 - **Dipende da:** F1-T01. **Stima:** M.
 
 ### F1-T03 — Baseline toolchain e versioni
-- **Attività:** fissare Java LTS (proposta: 21), Quarkus (verificare con sistemisti/PoC la versione di produzione; il 4.0.1 del PoC **non** è baseline), Node LTS (proposta: 22), Maven wrapper (ultima stabile). Registrare le versioni in un file di toolchain (`maven-enforcer-plugin` per Java/Maven, `engines` in `package.json`, prerequisito nel README).
+- **Attività:** fissare le baseline (decisione raccolta 1 dicembre 2026): Java 21 LTS, Node 22 LTS, Quarkus ultima versione stabile/LTS verificata con i sistemisti (il 4.0.1 del PoC **non** è baseline), Maven wrapper (ultima stabile). Registrare le versioni in un file di toolchain (`maven-enforcer-plugin` per Java/Maven, `engines` in `package.json`, prerequisito nel README).
 - **Criteri di accettazione:** versioni diverse dalle baseline fanno fallire la build con messaggio chiaro; le scelte sono annotate nel README come decisione raccolta.
 - **Dipende da:** —. **Stima:** S.
 
@@ -42,7 +43,7 @@
 - **Dipende da:** F1-T02. **Stima:** M.
 
 ### F1-T07 — Immagini container per i quattro artefatti
-- **Attività:** Dockerfile per ogni servizio Quarkus (proposta iniziale: modalità JVM con `ubi-minimal`/equivalente, utente non-root, health check via `curl` su endpoint di health; modalità native rimandata a decisione successiva con sistemisti); Dockerfile multi-stage per Angular → build statica servita da nginx (configurazione SPA fallback); tag immagine coerente col commit; `.dockerignore`.
+- **Attività:** Dockerfile per ogni servizio Quarkus (decisione raccolta: modalità JVM iniziale, con `ubi-minimal`/equivalente, utente non-root, health check via `curl` su endpoint di health; modalità native valutata in seguito con i sistemisti); Dockerfile multi-stage per Angular → build statica servita da nginx (configurazione SPA fallback); tag immagine coerente col commit; `.dockerignore`.
 - **Criteri di accettazione:** `podman build` produce quattro immagini da sorgente pulito; i container si avviano e superano gli health check; nessun segreto in layer né in variabili `ENV` statiche nel Dockerfile; `.env.example` non viene copiato in immagine.
 - **Dipende da:** F1-T02, F1-T05. **Stima:** M.
 
@@ -66,6 +67,6 @@
 
 ## Rischi e note
 
-- Versione Quarkus/Java di produzione da confermare con i sistemisti: non usarla come decisione non verificata (F1-T03).
-- Monorepo: attenzione ai tempi di build; se Angular rallenta `./mvnw verify`, tenerlo separato dal ciclo backend (documentare).
+- Versione Quarkus di produzione da confermare con i sistemisti prima del primo deploy (F1-T03).
+- Orchestrazione submodule: tenere i puntatori allineati tra i quattro repo dedicati e l'ombrello; `scripts/verify.sh` deve funzionare da clone ricorsivo; fissare la convenzione di aggiornamento dei submodule (proposta: puntatore aggiornato a ogni tag/release applicativa).
 - Le credenziali di sviluppo in `.env.example` devono restare etichettate dev-only; qualsiasi valore reale in repo blocca il merge (vincolo §1).
