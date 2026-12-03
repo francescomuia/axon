@@ -85,6 +85,71 @@ Note:
 > [!NOTE]
 > La mappa è una convenzione di sviluppo. I backend non hanno ancora `quarkus.http.port` nei rispettivi `application.properties`: per release e integrations la porta diversa da 8080 è ottenuta con l'override indicato. `axon-poc` non fa parte della mappa; se avviato insieme agli altri servizi, usare un override, ad esempio `-Dquarkus.http.port=8083`. In dev mode il Dev UI è disponibile su `http://localhost:<porta>/q/dev/`.
 
+## Troubleshooting
+
+Errori comuni in fase di build e avvio locale.
+
+### Porta già in uso
+
+Sintomo: `Address already in use` oppure `Port 8080 is already in use`.
+
+```bash
+ss -ltnp | grep -E ':(8080|8081|8082|4200)'
+# oppure, se disponibile:
+lsof -nP -iTCP:8080 -sTCP:LISTEN
+```
+
+Terminare il processo che occupa la porta (`kill <PID>`) oppure avviare il servizio su un'altra porta:
+
+```bash
+./mvnw quarkus:dev -Dquarkus.http.port=8084
+npm start -- --port 4201
+```
+
+### Container runtime non raggiungibile
+
+Sintomo: Quarkus Dev Services o Testcontainers non partono, con errori come `Could not find a valid Docker environment`, `Cannot connect to the Docker daemon` o `Is the docker daemon running?`.
+
+Verificare il runtime:
+
+```bash
+docker info
+# oppure
+podman info
+```
+
+- **Docker:** avviare il daemon (`sudo systemctl start docker`) e verificare che l'utente corrente possa usarlo (`docker run --rm hello-world`).
+- **Podman rootless:** avviare il socket e puntare Testcontainers/Quarkus al socket compatibile Docker:
+
+```bash
+systemctl --user start podman.socket
+export DOCKER_HOST="unix://${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"
+ls -l "${DOCKER_HOST#unix://}"
+podman info
+```
+
+### `~/.m2/settings.xml` mancante o PAT non valido
+
+Sintomo: Maven non riesce a scaricare `axon-common` da GitHub Packages con `401 Unauthorized` o `403 Forbidden`, oppure non trova il server `github`.
+
+Rimedio: creare o aggiornare `~/.m2/settings.xml` con il server `github` e un Personal Access Token con scope `read:packages`. La procedura completa è nella sezione **"Come utilizzare axon-common (Maven Dependency)"** più sotto. Verificare che il token non sia scaduto e che il file resti fuori dal repository.
+
+### Versione Node errata / mismatch nvm
+
+Sintomo: Angular CLI fallisce con `The Angular CLI requires a minimum Node.js version of v22.22.3`, oppure `node -v` mostra una versione diversa da quella attesa.
+
+```bash
+cd axon-web
+cat .nvmrc          # 22
+nvm install 22.22.3
+nvm use
+node -v             # deve essere >= 22.22.3
+npm -v              # deve essere >= 10
+which node npm      # deve puntare al Node gestito da nvm
+```
+
+Se terminale o IDE continuano a usare un Node di sistema, riaprirli dopo `nvm use` e verificare `nvm current`. Dopo il cambio di versione, rieseguire `npm ci`.
+
 ---
 
 ### Regole sui Confini dei Servizi (§3.1 del design approvato)
