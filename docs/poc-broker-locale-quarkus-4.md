@@ -54,12 +54,13 @@ Riferimenti Quarkus 4.0.1: [RabbitMQ connector](https://github.com/quarkusio/qua
    ./mvnw quarkus:add-extensions -Dextensions="quarkus-messaging-rabbitmq"
    ```
 
-4. Controllare che sia presente la dipendenza `io.quarkus:quarkus-messaging-rabbitmq` e che il progetto compili:
+4. Controllare che sia presente la dipendenza `io.quarkus:quarkus-messaging-rabbitmq` e verificare la versione Java/Maven:
 
    ```bash
    ./mvnw -version
-   ./mvnw test
    ```
+
+   La compilazione sarà verificata avviando Quarkus in dev mode nel passaggio di prova. `./mvnw test` esegue test solo se la suite è stata definita; al momento questo harness non contiene test automatizzati.
 
 Non aggiungere contemporaneamente i due connector al classpath durante il confronto: le Dev Services potrebbero avviare broker diversi e rendere ambiguo quale connector sta gestendo i canali.
 
@@ -219,38 +220,46 @@ Registrare cosa fa la versione del connector/broker: rifiuto, redelivery o DLQ. 
    mp.messaging.incoming.poc-in.durable=true
    ```
 
-4. Eseguire `./mvnw clean test`, poi `./mvnw quarkus:dev` e ripetere i test HTTP con ID `art-001`, `art-dup-001` e `nack-art-001`.
-5. Controllare che il log mostri `POC_APPLIED` e `POC_DUPLICATE_IGNORED`; annotare il comportamento del nack separatamente.
+4. Eseguire `./mvnw quarkus:dev` e ripetere i test HTTP con ID `art-001`, `art-dup-001` e `nack-art-001`.
+5. Controllare che il log mostri `POC_APPLIED` e `POC_DUPLICATE_IGNORED`; annotare il comportamento del nack separatamente. Il comando avvia il codice e ne verifica la compilazione; non c'è una suite automatizzata da lanciare con `./mvnw test`.
 
 Se la configurazione di default dell'immagine Artemis locale non crea l'indirizzo/coda richiesti, annotare l'errore e predisporre la topologia Artemis esplicitamente; non compensare disabilitando ack o rendendo il messaggio non durevole senza registrarlo nel confronto. Per connettersi a un broker avviato manualmente, configurare host/porta/credenziali solo in un profilo locale escluso da Git; l'impostazione host/porta disabilita normalmente Dev Services automatico.
 
-## 8. Confronto e criteri di esito del PoC locale
+## 8. Confronto, risultati acquisiti e criteri di esito
 
-Eseguire RabbitMQ e Artemis con lo stesso codice Java e la stessa sequenza di test. Registrare per ogni broker:
+### Risultati dei log già acquisiti
 
-| Campo | Risultato da compilare |
-|---|---|
-| Quarkus/platform | `4.0.1` (PoC only) |
-| Java/Maven e sistema operativo | openjdk 21.0.4 2024-07-16 LTS |
-| Estensione e protocollo | RabbitMQ / AMQP 1.0 |
-| Immagine broker e tag effettivo avviato da Dev Services | quay.io/arkmq-org/arkmq-org-broker:artemis.2.57.0, rabbitmq:3.12-management |
-| `mvnw test` / startup | Pass |
-| Pubblica → riceve → ack | Pass |
-| Duplicato stesso ID |  `DUPLICATE_IGNORED` |
-| Nack, redelivery e DLQ | Comportamento osservato; non presumere equivalenza |
-| Osservazioni |  |
+I quattro log presenti nel submodule documentano due avvii di `./mvnw quarkus:dev`, non l'esecuzione di `./mvnw test`. Nel submodule non sono definiti test sotto `src/test`: quindi `./mvnw test` non è un requisito di esito per questa prova e non va considerato un test fallito o mancante. Quando verrà aggiunta una suite automatizzata, si potrà eseguire quel comando come verifica separata. Entrambe le sessioni usano Quarkus 4.0.1; i log mostrano compilazione/avvio e connessione al broker. La riga di comando indica Java Temurin 21.0.4 e Maven fornito dall'installazione IntelliJ; il sistema operativo non è ricavabile dai log. I timestamp riportati nei log sono 3 dicembre 2026: verificare l'orologio della workstation, perché tale data è successiva alla data corrente di questa revisione.
 
-Il PoC locale è positivo per compatibilità di base se entrambi i connector compilano, si connettono al broker previsto e completano publish/consume/ack. Se uno non passa, riportare il primo errore completo ma **redatto** da percorsi utente, credenziali e dati sensibili.
+| Verifica | RabbitMQ | Artemis |
+|---|---|---|
+| Connector / protocollo | `smallrye-rabbitmq` / protocollo RabbitMQ | `smallrye-amqp` / AMQP 1.0 |
+| Immagine Dev Services registrata nel log | `rabbitmq:3.12-management` | `quay.io/arkmq-org/arkmq-org-broker:artemis.2.57.0` |
+| Startup e connessione | Passati; consumer avviato | Passati; connessioni AMQP stabilite |
+| Prima pubblicazione | `POC_APPLIED id=rmq-001` | `POC_APPLIED id=rmq-001` |
+| Seconda pubblicazione stesso ID | `POC_DUPLICATE_IGNORED id=rmq-001` | `POC_DUPLICATE_IGNORED id=rmq-001` |
+| Endpoint publish | HTTP `202 Accepted` per le tre richieste | HTTP `202 Accepted` per le tre richieste |
+| Nack intenzionale osservato | `nack-rmq-001`; il connector registra il messaggio come rejected | `nack-rmq-001`; il connector rifiuta il messaggio e segnala `fail-stop`, chiudendo il client del canale |
+| Suite automatizzata | Non definita nel PoC; `./mvnw test` non richiesto | Non definita nel PoC; `./mvnw test` non richiesto |
 
-Il test non chiude il gate operativo del broker. Restano da fare, con approvazione dei sistemisti: persistenza e recovery dopo riavvio broker con storage, HA/backup/restore, TLS e credenziali reali gestite via secret store, network policy, metriche/alert, DLQ/retry definitivi, runbook e confronto dei costi operativi.
+**Interpretazione e limiti:** `202 Accepted` indica che l'endpoint ha accettato/enqueued la pubblicazione, non che l'elaborazione sia terminata. `POC_APPLIED` e `POC_DUPLICATE_IGNORED` provano che il consumer ha osservato i due invii e ha seguito i relativi rami applicativi; la deduplicazione qui è solo in memoria e non prova persistenza. Il codice chiama `message.ack()` in quei rami, ma i log non forniscono una conferma indipendente del broker sull'ack.
 
-## 9. Cosa riportare qui
+Per il nack, RabbitMQ registra il rifiuto; dai log non si determina se il messaggio sia stato eliminato o instradato altrove. Artemis registra rifiuto e chiusura del client del canale: non è dimostrato un riavvio del consumer o un recupero automatico. Nessuno dei due test dimostra redelivery riuscita, DLQ, retry, recovery dopo restart o comportamento dopo riavvio del processo. Non equiparare i due esiti.
 
-Inviare solo:
+**Nota sugli ID Artemis:** la procedura prescrive `art-001`, `art-dup-001` e `nack-art-001`, mentre i log Artemis usano `rmq-001` e `nack-rmq-001`, gli stessi ID dei log RabbitMQ. È una discrepanza di nomenclatura, non invalida il confronto: i log delle due esecuzioni sono separati, in entrambi i casi è stato reinviato lo stesso ID e il codice tratta allo stesso modo qualsiasi ID con prefisso `nack-`. **Non serve ripetere le curl solo per rinominare gli ID.** Nei risultati va mantenuta la nomenclatura effettivamente registrata.
+
+**Esito del PoC locale: CHIUSO, positivo per il perimetro smoke concordato.** Entrambi i connector hanno avviato il broker, stabilito la connessione e mostrato il percorso applicativo del primo invio e del duplicato in memoria; il codice invoca `message.ack()` per entrambi. Il nack ha prodotto i comportamenti differenti descritti sopra. Non si è richiesto né eseguito `./mvnw test`, perché non è stata definita una suite automatizzata; non occorrono altre curl per riallineare gli ID.
+
+La chiusura vale solo per questa verifica locale di base: **non seleziona né approva un broker per la produzione** e non afferma che retry, redelivery, DLQ o recovery siano stati verificati. È stata raccolta la preferenza dei sistemisti per RabbitMQ: lo consideriamo il candidato preferito per le valutazioni successive, non un'approvazione operativa o una decisione di produzione. L'eventuale gate operativo resta separato: persistenza e recovery dopo riavvio broker con storage, HA/backup/restore, TLS e credenziali reali gestite via secret store, network policy, metriche/alert, DLQ/retry definitivi, runbook e confronto dei costi operativi. Queste verifiche richiedono approvazione dei sistemisti; non creare risorse nel cluster senza il loro accordo.
+
+## 9. Dati per eventuali approfondimenti successivi
+
+Se in futuro si decide di approfondire affidabilità o operatività, registrare per ciascun broker:
 
 1. immagine/tag locale effettivamente usato da Dev Services;
-2. esito di `./mvnw test` e avvio per RabbitMQ e Artemis;
-3. i log `POC_APPLIED` / `POC_DUPLICATE_IGNORED` e il comportamento nack/DLQ;
-4. eventuali errori, ripuliti da user path, token, password, hostname aziendali e dati personali.
+2. verifiche eseguite e relativo esito; aggiungere `./mvnw test` solo dopo aver definito una suite automatizzata;
+3. ID realmente inviati e log `POC_APPLIED` / `POC_DUPLICATE_IGNORED`;
+4. comportamento osservato di nack, redelivery e DLQ, distinguendo ciò che è configurato da ciò che è stato verificato;
+5. versione Java/Maven e sistema operativo, senza includere percorsi locali.
 
-Non inviare `application.properties` con credenziali, dump completi di environment o secret.
+Prima di condividere i log, redigere user path, token, password, hostname aziendali e dati personali. Non inviare `application.properties` con credenziali, dump completi di environment o secret.
