@@ -1,0 +1,20 @@
+diff --git a/pom.xml b/pom.xml
+index 3aef75a..d33c35e 100644
+--- a/pom.xml
++++ b/pom.xml
+@@ -20,13 +20,13 @@
+         <repository>
+             <id>github</id>
+             <name>GitHub Packages</name>
+-            <url>https://github.com/francescomuia/axon-common</url>
++            <url>https://maven.pkg.github.com/francescomuia/axon-common</url>
+         </repository>
+         <!-- Opzionale: se usi versioni -SNAPSHOT -->
+         <snapshotRepository>
+             <id>github</id>
+             <name>GitHub Packages</name>
+-            <url>https://github.com/francescomuia/axon-common</url>
++            <url>https://maven.pkg.github.com/francescomuia/axon-common</url>
+         </snapshotRepository>
+     </distributionManagement>
+ 
