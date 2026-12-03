@@ -55,7 +55,7 @@ Nessuna verifica è richiesta per **Dichiarazione di approvazione** (già data):
 
 1. I tre servizi Quarkus compilano e i test sono verdi in ciascun repository (`./mvnw verify`) e da un comando di orchestrazione dalla radice (`scripts/verify.sh`); Angular compila/linta nel proprio repository (`npm ci && npm run build && npm run lint`).
 2. Quattro immagini costruibili in locale (tre backend JVM + frontend statico servito da nginx), eseguibili non-root, con health check.
-3. Ambiente locale riproducibile (compose): PostgreSQL + Keycloak dev-only; i tre servizi si avviano e rispondono a health check; nessun segreto versionato.
+3. Ambiente locale riproducibile con Dev Services (F1-T05): PostgreSQL per servizio, Keycloak shared con realm importato, SMTP Mailpit; i tre servizi si avviano (`quarkus:dev`) e rispondono a health check; nessun segreto versionato.
 4. Changelog Liquibase per servizio, migrazione zero→baseline verificata automaticamente; strategia expand/contract documentata.
 5. OIDC verificato end-to-end in locale: login Angular con Authorization Code + PKCE; i backend rifiutano i token con audience errata e applicano l'autorizzazione per ruolo (401/403 corretti).
 6. Problem Details (RFC 9457) comuni con `correlationId`; logging strutturato senza segreti/token.
@@ -63,11 +63,12 @@ Nessuna verifica è richiesta per **Dichiarazione di approvazione** (già data):
 
 ## Decisioni raccolte (1 dicembre 2026)
 
-Registrate nel registro delle decisioni del design (§10, voci T-22…T-27).
+Registrate nel registro delle decisioni del design (§10, voci T-22…T-28).
 
-1. **Repository:** quattro repository dedicati (`axon-catalog`, `axon-release`, `axon-integrations`, `axon-web`), collegati come **git submodule** al repository ombrello `francescomuia/axon` (stesso pattern di `axon-poc`). Questo repository resta sede di design, sprint e orchestrazione locale (`compose.yaml`, script di verifica).
+1. **Repository:** quattro repository dedicati (`axon-catalog`, `axon-release`, `axon-integrations`, `axon-web`), collegati come **git submodule** al repository ombrello `francescomuia/axon` (stesso pattern di `axon-poc`). Questo repository resta sede di design, sprint e orchestrazione locale (script di verifica).
 2. **Immagini backend:** modalità JVM iniziale; modalità native valutata in seguito con i sistemisti.
 3. **Baseline toolchain:** Java 21 LTS, Node 22 LTS, Quarkus ultima versione stabile/LTS verificata con i sistemisti (il 4.0.1 del PoC non è baseline di produzione); Maven wrapper.
-4. **Codice condiviso:** libreria comune `axon-common` (sicurezza, Problem Details, logging), pubblicata su **GitHub Packages Maven** e consumata dai tre servizi come dipendenza versionata (decisione raccolta 1 dicembre 2026). Nota operativa: GitHub Packages richiede un token per la lettura Maven — in locale `~/.m2/settings.xml` con scope `read:packages` per ciascun sviluppatore; mai token nel repository, nelle immagini o nei workflow versionati (usarli solo via secret).
-5. **OIDC Angular:** `angular-oauth2-oidc`; token in memoria, Authorization Code + PKCE, refresh in background, niente localStorage/iframe.
-6. **Credenziali di sviluppo:** dev-only, documentate come non-produzione, setup ripetibile con script locale; nessun account reale versionato.
+4. **Ambiente di sviluppo locale:** **Quarkus Dev Services** come opzione primaria (1 dicembre 2026): PostgreSQL per servizio avviato dalla datasource dev/test, **Keycloak shared con realm importato da file** per i tre servizi (da verificare alla versione di Quarkus scelta — vedi F1-T03/F3-T01), **SMTP Mailpit** via Dev Service del mailer. Compose solo come *fallback documentato* se la condivisione Keycloak non è adeguata alla versione scelta.
+5. **Codice condiviso:** libreria comune `axon-common` (sicurezza, Problem Details, logging), pubblicata su **GitHub Packages Maven** e consumata dai tre servizi come dipendenza versionata (decisione raccolta 1 dicembre 2026). Nota operativa: GitHub Packages richiede un token per la lettura Maven — in locale `~/.m2/settings.xml` con scope `read:packages` per ciascun sviluppatore; mai token nel repository, nelle immagini o nei workflow versionati (usarli solo via secret).
+6. **OIDC Angular:** `angular-oauth2-oidc`; token in memoria, Authorization Code + PKCE, refresh in background, niente localStorage/iframe.
+7. **Credenziali di sviluppo:** dev-only, documentate come non-produzione, setup ripetibile con script locale; nessun account reale versionato.

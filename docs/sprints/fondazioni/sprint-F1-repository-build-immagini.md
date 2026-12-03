@@ -4,7 +4,7 @@
 
 **Durata proposta:** 2 settimane. **Design di riferimento:** §2 (stack e vincoli), §3.1–§3.2 (confini e routing per prefisso), §9 step 1.
 
-**In scope:** struttura repository, toolchain, build/test locali, compose di sviluppo, Dockerfile, quality gate locale, smoke locale.
+**In scope:** struttura repository, toolchain, build/test locali, ambiente di sviluppo locale via Dev Services, Dockerfile, quality gate locale, smoke locale.
 **Fuori scope:** persistenza/Liquibase (→ F2), OIDC (→ F3), deploy/CD (rinviati per vincolo §2), API di dominio (vertical slice successivi), CI remota con deploy (non autorizzata).
 
 ---
@@ -31,11 +31,15 @@
 - **Criteri di accettazione:** un secondo sviluppatore esegue la build da pulito seguendo solo il README; lint Angular e check Java passano.
 - **Dipende da:** F1-T02, F1-T03. **Stima:** S.
 
-### F1-T05 — Ambiente di sviluppo locale (compose)
-- **Attività:** `compose.yaml` per sviluppo locale: PostgreSQL (con database/schemi per servizio come da F2) e Keycloak in modalità dev-only; volumi locali; porte documentate; `.env.example` con placeholder (es. `AXON_DB_PASSWORD=changeme-local-only` con nota esplicita che è un valore di sviluppo non produttivo); `.env` reale ignorato da git.
+### F1-T05 — Ambiente di sviluppo locale (Quarkus Dev Services, opzione primaria)
+- **Attività (decisione raccolta 1 dicembre 2026):** nessuno strumento di orchestrazione locale da mantenere: usare i **Dev Services** di Quarkus, che avviano i container automaticamente in `quarkus:dev` e in `@QuarkusTest` (Testcontainers sotto il cofano):
+  - **PostgreSQL:** datasource non configurata in profilo `dev` → Quarkus avvia un container PostgreSQL effimero per servizio (coerente con l'isolamento per schema/servizio, F2); in test lo stesso accade per le suite `@QuarkusTest`.
+  - **Keycloak:** Dev Service OIDC con `quarkus.keycloak.devservices.shared=true` e import del realm da file (`quarkus.keycloak.devservices.realm-path=<file realm JSON>`), così i tre servizi e la web locale condividono lo stesso emittente; credenziali e utenti dev-only documentati (F3-T01). **Da verificare alla versione di Quarkus scelta (F1-T03):** esatta sintassi `shared`/`realm-path`, porta stabile in modalità shared, dimensionamento del token.
+  - **SMTP:** Dev Service del mailer (Mailpit) per l'invio in locale/test, con eventuale in-app notification come osservatore (nessuna dipendenza da SMTP aziendale in dev).
+  - Documentare `quarkus.devservices.enabled=false` per chi preferisce un'istanza propria; documentare il **fallback compose** (PostgreSQL + Keycloak dev-only) e quando usarlo (solo se la verifica shared Keycloak fallisce alla versione scelta).
 - **Vincolo:** credenziali di sviluppo chiaramente etichettate "dev-only, non usare altrove"; nessun segreto reale; le verifiche live restano nell'ambiente applicativo (§2).
-- **Criteri di accettazione:** `podman compose up` (o `docker compose up`) avvia PostgreSQL e Keycloak; i tre servizi si collegano a entrambi in configurazione locale; README spiega come avviare/fermare e come azzerare i dati locali.
-- **Dipende da:** F1-T02. **Stima:** M.
+- **Criteri di accettazione:** da clone ricorsivo, `./mvnw quarkus:dev` per ciascun servizio avvia automaticamente DB e dipendenze senza passaggi manuali; la web Angular in locale si autentica contro lo stesso Keycloak dei backend; nessun file di ambiente reale necessario; il README spiega la modalità shared, il reset dei dati e il fallback.
+- **Dipende da:** F1-T02. **Stima:** S.
 
 ### F1-T06 — Adapter simulati per sviluppo e test
 - **Attività:** predisporre gli adapter simulati (o il profilo `dev` che li attiva) per GitLab (tag/progetti), Jira (validazione JQL, ricerca, SMTP in invio) coerenti con i confini di §3.1 (integrazioni separate dal dominio, sostituibili); nessun adapter simulato deve effettuare chiamate di rete reali.
@@ -48,7 +52,7 @@
 - **Dipende da:** F1-T02, F1-T05. **Stima:** M.
 
 ### F1-T08 — Smoke end-to-end locale
-- **Attività:** script `scripts/dev-smoke.sh`: avvio compose → avvio tre servizi + verifica `/q/health` (o path health scelto) → verifica web app raggiungibile su `http://localhost:4200` (Angular dev server) oppure dalla immagine nginx su porta documentata.
+- **Attività:** script `scripts/dev-smoke.sh`: avvio dei tre servizi in dev mode (`./mvnw quarkus:dev`, Dev Services attivi) → verifica `/q/health` (o path health scelto) → verifica web app raggiungibile su `http://localhost:4200` (Angular dev server con proxy verso i backend locali) oppure dalla immagine nginx su porta documentata.
 - **Criteri di accettazione:** smoke verde su macchina pulita seguendo il README; output comprensibile con hint in caso di errore; nessuna chiamata a host esterni.
 - **Dipende da:** F1-T05, F1-T07. **Stima:** M.
 
@@ -62,11 +66,12 @@
 1. F1-T01 … F1-T09 completati e verificabili da un collega non coinvolto (handover pulito).
 2. `./mvnw verify` e build/lint Angular verdi da clone pulito.
 3. Quattro immagini costruibili e avviabili in locale con health check.
-4. Ambiente compose riproducibile con PostgreSQL + Keycloak dev-only.
+4. Ambiente di sviluppo locale riproducibile via Dev Services (PostgreSQL per servizio, Keycloak shared con realm importato, SMTP Mailpit).
 5. README di radice completo (quickstart, comandi, mappa dei servizi, confini §3.1, nessuna CD).
 
 ## Rischi e note
 
 - Versione Quarkus di produzione da confermare con i sistemisti prima del primo deploy (F1-T03).
 - Orchestrazione submodule: tenere i puntatori allineati tra i quattro repo dedicati e l'ombrello; `scripts/verify.sh` deve funzionare da clone ricorsivo; fissare la convenzione di aggiornamento dei submodule (proposta: puntatore aggiornato a ogni tag/release applicativa).
+- Dev Services: il comportamento shared/realm-import di Keycloak varia tra versioni di Quarkus — la verifica di F1-T03 è un prerequisito reale di F1-T05 e F3; in caso di esito negativo si attiva il fallback compose (documentato), non "aggiustamenti" ad-hoc.
 - Le credenziali di sviluppo in `.env.example` devono restare etichettate dev-only; qualsiasi valore reale in repo blocca il merge (vincolo §1).

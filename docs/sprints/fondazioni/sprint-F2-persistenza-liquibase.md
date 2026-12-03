@@ -22,7 +22,7 @@
 
 ### F2-T03 — Connessione Quarkus ↔ PostgreSQL
 - **Attività:** per ciascun servizio: dipendenze `quarkus-jdbc-postgresql`, `quarkus-agroal`, `quarkus-jdbc-liquibase`; `quarkus.datasource.*` da configurazione (URL, utente, password via env, nessun valore in `application.properties` versionato con segreti); pool size iniziale condiviso coi DBA (o default con nota); health check DB attivi (`quarkus.datasource.health.enabled`).
-- **Criteri di accettazione:** in locale (compose F1-T05) i servizi partono con DB irraggiungibile mostrando readiness non vero (non crash con stacktrace illeggibile) e partono regolarmente con DB raggiungibile; `mvn verify` passa.
+- **Criteri di accettazione:** in locale (Dev Services F1-T05, `quarkus:dev` con container effimero) i servizi partono con DB irraggiungibile mostrando readiness non vero (non crash con stacktrace illeggibile) e partono regolarmente con DB raggiungibile; `mvn verify` passa.
 - **Dipende da:** F1-T05, F2-T02. **Stima:** M.
 
 ### F2-T04 — Strategia expand/contract per i rollout

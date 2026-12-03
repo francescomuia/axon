@@ -10,7 +10,7 @@
 ---
 
 ### F3-T01 — Realm `axon` di sviluppo locale
-- **Attività:** script di setup locale (`scripts/keycloak-realm.sh` o import realm JSON) che crea il realm `axon`, i ruoli applicativi `DEVELOPER`, `TEAM_LEADER`, `AXON_ADMIN`, client dev (`axon-web-dev` pubblico con PKCE, client M2M di prova `axon-m2m-dev` privato) e utenti di sviluppo con credenziali **locali, documentate come dev-only** (mai password reali, mai account reali nei fixture versionati).
+- **Attività:** definire il realm `axon` di sviluppo come **file JSON versionato e importato dal Dev Service Keycloak** (`quarkus.keycloak.devservices.realm-path`, con `shared=true` verificato in F1-T03): ruoli applicativi `DEVELOPER`, `TEAM_LEADER`, `AXON_ADMIN`, client dev (`axon-web-dev` pubblico con PKCE, client M2M di prova `axon-m2m-dev` privato) e utenti di sviluppo con credenziali **locali, documentate come dev-only** (mai password reali, mai account reali nei fixture versionati). Verificare che l'import del realm funzioni in modalità shared per i tre servizi contemporaneamente; il file di import non deve contenere segreti di produzione.
 - **Criteri di accettazione:** ambiente riproducibile da clone pulito; il README spiega come rigenerare il realm e come cambiarne le credenziali locali; nessun segreto reale nel repository (scansione manuale + checklist F1-T09).
 - **Dipende da:** F1-T05. **Stima:** M.
 
