@@ -200,34 +200,33 @@ Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione 
 | `axon-release` | `ReleaseCreated`, `PromotionRecorded`, `ReleaseCompleted`, `ReleaseReopened` | Audit/proiezioni e processi downstream; l'evento si pubblica solo dopo il commit. |
 | `axon-integrations` | `JiraCredentialUpdated`, `ReminderDeliveryRequested`, `ReminderDeliveryCompleted` | Tracciamento reminder e aggiornamento dello stato di consegna; mai includere token o credenziali. |
 
-Nomi e schema sono proposte, non approvati; ogni evento deve avere ID e versione schema, correlazione, consumer idempotenti e policy di retry/recovery concordata.
+Nomi e schemi sono candidati, non tutti approvati. Per `ReleaseCreated` non è ancora identificato un consumer MVP concreto. **Direzione concordata:** non inventare un consumer e non implementare/pubblicare l'evento finché non sono definiti il caso d'uso e il servizio responsabile; il diagramma mostra una possibile architettura futura, non autorizza da solo l'implementazione.
 
-##### Bozza di contratto: `ReleaseCreated` (proposta, non approvata)
+##### Contratto `ReleaseCreated`: direzioni concordate e dettagli aperti
 
-**Intento proposto:** notificare che `axon-release` ha creato una Release in stato `PIANIFICATO` con snapshot completo. La pubblicazione non deve precedere il commit: record Release, snapshot e record outbox sono scritti nella stessa transazione del database di `axon-release`; l'outbox dispatcher pubblica solo dopo il commit. Consegna at-least-once: lo stesso `eventId` resta invariato sui tentativi; ogni consumer deduplica tramite inbox/idempotenza nella propria transazione. Non si presume exactly-once.
+**Intento candidato:** notificare la creazione di una Release in stato `PIANIFICATO`. Quando sarà giustificato da un consumer concreto, record Release, snapshot e record outbox andranno scritti nella stessa transazione del database di `axon-release`; l'outbox dispatcher pubblicherà solo dopo il commit. La consegna è at-least-once: lo stesso `eventId` resta invariato nei tentativi; il consumer registra `eventId` nella propria inbox e applica l'effetto nella stessa transazione locale. Non si presume exactly-once.
 
-**Envelope candidato, indipendente dal broker:**
+**Envelope proposto, indipendente dal broker:**
 
-| Campo | Valore/semantica proposta |
+| Campo | Semantica concordata/proposta |
 |---|---|
-| `eventId` | UUID univoco creato una volta e riusato per ogni redelivery |
-| `eventType` | `ReleaseCreated` (nome da confermare) |
-| `schemaVersion` | Versione intera del payload, inizialmente `1` |
-| `occurredAt` | Istante UTC assegnato dal servizio quando registra la creazione; non è prova dell'ordine assoluto dei commit |
+| `eventId` | UUID univoco, creato una volta e riusato per ogni redelivery |
+| `eventType` | `ReleaseCreated` è il nome candidato, da confermare col consumer |
+| `schemaVersion` | Versione della struttura del messaggio; distinta dalla revisione della Release |
+| `occurredAt` | Istante UTC informativo per log/diagnostica; non usare per stabilire l'ordine |
 | `producer` | `axon-release` |
-| `aggregateType`, `aggregateId` | `Release`, rispettivo `releaseId` |
-| `correlationId` | Correlazione con la richiesta/workflow d'origine, se disponibile |
-| `causationId` | Evento/comando che ha causato l'operazione, se applicabile |
+| `aggregateType`, `aggregateId` | `Release` e `releaseId` |
+| `aggregateRevision` | Revisione monotona della Release; identifica lo stato esatto e consente di rilevare eventi vecchi o fuori ordine |
+| `correlationId` | Raggruppa la richiesta/workflow d'origine attraverso i servizi |
+| `causationId` | Identifica il comando/evento immediatamente causale, se presente |
 
-**Payload candidato:** `releaseId`, `macroApplicationId`, SemVer, eventuale versione base e stato iniziale. Resta da concordare se includere lo snapshot completo (con identificativo componente, tag selezionato e provenienza `gitlab`/`manuale`, preservando la provenienza già richiesta) oppure solo un riferimento/revisione che permetta al consumer di leggerlo da `axon-release`. In entrambi i casi: niente token, credenziali, header di autenticazione o risposte grezze dei sistemi esterni; i dati di audit dell'autore restano nel servizio owner salvo necessità motivata del consumer.
+`schemaVersion` riguarda la forma del messaggio; `aggregateRevision` riguarda i dati della specifica Release. Regole puntuali di compatibilità/evoluzione dello schema andranno fissate prima del primo consumer.
 
-**Punti da decidere insieme prima di implementare:**
+**Riferimento ai dati — direzione concordata:** inviare `releaseId` e `aggregateRevision`, non duplicare nel messaggio lo snapshot completo; il consumer rilegge i dati da `axon-release` per quella revisione esatta. Questo richiede un'interfaccia di lettura e una conservazione delle revisioni che rendano la versione indicata effettivamente recuperabile. Gli altri campi di payload si limiteranno a quelli giustificati dal consumer. Non includere token, credenziali, header di autenticazione o risposte grezze dei sistemi esterni; l'audit dell'autore resta nel servizio owner salvo necessità motivata.
 
-1. Quale consumer MVP concreto usa `ReleaseCreated` e per quale comportamento; se non c'è un consumer, il valore dell'evento va rivalutato.
-2. Quali campi sono necessari al consumer e se lo snapshot va nel payload o si recupera dal servizio owner.
-3. Una Release in `PIANIFICATO` può ancora modificare note, base e snapshot: decidere se servano eventi successivi (per esempio `ReleaseDraftUpdated`) o se il consumer debba leggere la versione corrente; `ReleaseCreated` da solo descrive solo la creazione iniziale.
-4. Confermare il significato di `occurredAt`, l'obbligatorietà dei dati di correlazione e la policy di evoluzione compatibile dello schema.
-5. Retry, gestione degli eventi non elaborabili, DLQ, retention e ordinamento restano policy aperte da concordare; questa bozza non sceglie configurazioni RabbitMQ.
+**Modifiche successive — direzione concordata:** una Release `PIANIFICATO` può ancora cambiare note, base e snapshot. Se un consumer deve ricevere tali aggiornamenti, pubblicare un evento (candidato: `ReleaseDraftUpdated`) solo per modifiche persistite e rilevanti per quel consumer, con nuova `aggregateRevision` e record outbox nella stessa transazione. Nessun evento per modifiche UI non salvate; non è necessario notificare modifiche che nessun consumer usa. `ReleaseCreated` descrive solo la revisione iniziale.
+
+**Gestione consegna/errori — direzione concordata, parametri aperti:** l'outbox publisher ritenta gli errori transitori del broker mantenendo l'evento pending; il consumer applica retry limitati con backoff per errori transitori, registra l'inbox insieme all'effetto locale nella stessa transazione e conferma (ack) al broker solo dopo il commit. Un evento che continua a fallire va in quarantena/DLQ, genera un allarme e può essere rigiocato dopo la correzione; niente scarto silenzioso. Le revisioni, non i timestamp, governano l'ordine logico: consumer e recovery devono rilevare duplicati, revisioni obsolete e salti. Restano da definire limite/intervalli dei retry, retention, owner e procedura di replay della DLQ e comportamento sui salti di revisione. Nessuna configurazione RabbitMQ è fissata da questa bozza.
 
 #### Reminder token Jira
 
