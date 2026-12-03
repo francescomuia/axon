@@ -202,6 +202,33 @@ Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione 
 
 Nomi e schema sono proposte, non approvati; ogni evento deve avere ID e versione schema, correlazione, consumer idempotenti e policy di retry/recovery concordata.
 
+##### Bozza di contratto: `ReleaseCreated` (proposta, non approvata)
+
+**Intento proposto:** notificare che `axon-release` ha creato una Release in stato `PIANIFICATO` con snapshot completo. La pubblicazione non deve precedere il commit: record Release, snapshot e record outbox sono scritti nella stessa transazione del database di `axon-release`; l'outbox dispatcher pubblica solo dopo il commit. Consegna at-least-once: lo stesso `eventId` resta invariato sui tentativi; ogni consumer deduplica tramite inbox/idempotenza nella propria transazione. Non si presume exactly-once.
+
+**Envelope candidato, indipendente dal broker:**
+
+| Campo | Valore/semantica proposta |
+|---|---|
+| `eventId` | UUID univoco creato una volta e riusato per ogni redelivery |
+| `eventType` | `ReleaseCreated` (nome da confermare) |
+| `schemaVersion` | Versione intera del payload, inizialmente `1` |
+| `occurredAt` | Istante UTC assegnato dal servizio quando registra la creazione; non è prova dell'ordine assoluto dei commit |
+| `producer` | `axon-release` |
+| `aggregateType`, `aggregateId` | `Release`, rispettivo `releaseId` |
+| `correlationId` | Correlazione con la richiesta/workflow d'origine, se disponibile |
+| `causationId` | Evento/comando che ha causato l'operazione, se applicabile |
+
+**Payload candidato:** `releaseId`, `macroApplicationId`, SemVer, eventuale versione base e stato iniziale. Resta da concordare se includere lo snapshot completo (con identificativo componente, tag selezionato e provenienza `gitlab`/`manuale`, preservando la provenienza già richiesta) oppure solo un riferimento/revisione che permetta al consumer di leggerlo da `axon-release`. In entrambi i casi: niente token, credenziali, header di autenticazione o risposte grezze dei sistemi esterni; i dati di audit dell'autore restano nel servizio owner salvo necessità motivata del consumer.
+
+**Punti da decidere insieme prima di implementare:**
+
+1. Quale consumer MVP concreto usa `ReleaseCreated` e per quale comportamento; se non c'è un consumer, il valore dell'evento va rivalutato.
+2. Quali campi sono necessari al consumer e se lo snapshot va nel payload o si recupera dal servizio owner.
+3. Una Release in `PIANIFICATO` può ancora modificare note, base e snapshot: decidere se servano eventi successivi (per esempio `ReleaseDraftUpdated`) o se il consumer debba leggere la versione corrente; `ReleaseCreated` da solo descrive solo la creazione iniziale.
+4. Confermare il significato di `occurredAt`, l'obbligatorietà dei dati di correlazione e la policy di evoluzione compatibile dello schema.
+5. Retry, gestione degli eventi non elaborabili, DLQ, retention e ordinamento restano policy aperte da concordare; questa bozza non sceglie configurazioni RabbitMQ.
+
 #### Reminder token Jira
 
 ```mermaid
