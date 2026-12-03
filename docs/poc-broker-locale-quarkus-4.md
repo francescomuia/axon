@@ -231,12 +231,12 @@ Eseguire RabbitMQ e Artemis con lo stesso codice Java e la stessa sequenza di te
 | Campo | Risultato da compilare |
 |---|---|
 | Quarkus/platform | `4.0.1` (PoC only) |
-| Java/Maven e sistema operativo |  |
+| Java/Maven e sistema operativo | openjdk 21.0.4 2024-07-16 LTS |
 | Estensione e protocollo | RabbitMQ / AMQP 1.0 |
-| Immagine broker e tag effettivo avviato da Dev Services |  |
-| `mvnw test` / startup | Pass/fail + errore sintetico |
-| Pubblica → riceve → ack | Pass/fail |
-| Duplicato stesso ID | `APPLIED` / `DUPLICATE_IGNORED` |
+| Immagine broker e tag effettivo avviato da Dev Services | quay.io/arkmq-org/arkmq-org-broker:artemis.2.57.0, rabbitmq:3.12-management |
+| `mvnw test` / startup | Pass |
+| Pubblica → riceve → ack | Pass |
+| Duplicato stesso ID |  `DUPLICATE_IGNORED` |
 | Nack, redelivery e DLQ | Comportamento osservato; non presumere equivalenza |
 | Osservazioni |  |
 
