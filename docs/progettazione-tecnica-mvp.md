@@ -422,14 +422,15 @@ I path, DTO ed esempi sotto rendono operativi i contratti già discussi; sono pr
 
 #### Lettura del release-context da Catalog
 
-`GET /catalog/v1/macro-applications/{macroApplicationId}/release-context` restituisce solo il contesto authoritative necessario alla creazione:
+`GET /catalog/v1/macro-applications/{macroApplicationId}/release-context` — JWT utente; richiede membership `DEVELOPER` o `TEAM_LEADER` scoped alla macro-app. Restituisce solo il contesto authoritative necessario alla creazione:
 
 ```json
 {
   "macroApplicationId": "<id>",
+  "macroApplicationName": "<name>",
   "catalogRevision": "<opaque-revision>",
   "components": [
-    { "componentId": "<id>", "name": "<name>", "repositoryRef": "<project-ref>" }
+    { "componentId": "<id>", "name": "<name>", "repositoryRef": "<project-path>" }
   ],
   "environments": [
     { "environmentId": "<id>", "name": "<name>" }
@@ -437,7 +438,7 @@ I path, DTO ed esempi sotto rendono operativi i contratti già discussi; sono pr
 }
 ```
 
-La `catalogRevision` è opaca e scoped alla macro-app; identifica i componenti e gli ambienti restituiti, non è un timestamp. Il Catalog la cambia quando cambia un elemento del release-context. I dettagli del contenuto esatto e la rappresentazione/algoritmo della revisione restano da definire.
+`components` elenca tutte e sole le componenti della macro-app attive al momento della lettura; `repositoryRef` è il riferimento opaco al progetto GitLab (verso `axon-integrations`), non un token né un URL con credenziali. `environments` elenca gli ambienti configurati per la macro-app. La `catalogRevision` è opaca e scoped alla macro-app; identifica i componenti e gli ambienti restituiti, non è un timestamp. Il Catalog la cambia quando cambia un elemento del release-context. Rappresentazione/algoritmo della revisione restano da definire con i DBA (proposta: stringa opaca incrementata a ogni modifica rilevante del contesto). `ETag`/`If-None-Match` non sono adottati in questa fase.
 
 #### Reservation del Catalog
 
@@ -450,7 +451,41 @@ La `catalogRevision` è opaca e scoped alla macro-app; identifica i componenti e
 }
 ```
 
-Il Catalog confronta la revisione e acquisisce il fencing nella stessa unità atomica rispetto alle modifiche del contesto. Se è aggiornata, crea una reservation `HELD` e restituisce `201` con `reservationId`, `operationId`, `catalogRevision` e il release-context authoritative bloccato. Ripetere la stessa richiesta/operationId restituisce la stessa reservation; riusare l'ID con revisione o contenuto diverso restituisce `409 IDEMPOTENCY_KEY_REUSED`. Più reservation sulla stessa revisione sono ammesse. Se la revisione non coincide, `409 CATALOG_REVISION_CONFLICT` con la revisione corrente; non viene creata reservation.
+Il Catalog confronta la revisione e acquisisce il fencing nella stessa unità atomica rispetto alle modifiche del contesto. Se è aggiornata, crea una reservation `HELD` e restituisce `201` con `reservationId`, `operationId`, `catalogRevision` e il release-context authoritative bloccato:
+
+```json
+{
+  "reservationId": "<id>",
+  "operationId": "<stable-idempotency-key>",
+  "state": "HELD",
+  "catalogRevision": "<opaque-revision>",
+  "releaseContext": {
+    "macroApplicationId": "<id>",
+    "components": [
+      { "componentId": "<id>", "name": "<name>", "repositoryRef": "<project-path>" }
+    ],
+    "environments": [
+      { "environmentId": "<id>", "name": "<name>" }
+    ]
+  }
+}
+```
+
+Ripetere la stessa richiesta/operationId restituisce `201` con la stessa reservation (non viene creata una seconda); riusare l'ID con revisione o contenuto diverso restituisce `409 IDEMPOTENCY_KEY_REUSED`. Più reservation sulla stessa revisione sono ammesse. Se la revisione non coincide, `409 CATALOG_REVISION_CONFLICT` senza reservation; il `detail`/estensione include la revisione corrente per consentire alla UI di ricaricare il contesto:
+
+```json
+{
+  "type": "https://axon.fmuiapps.com/problems/catalog-revision-conflict",
+  "title": "Catalog revision conflict",
+  "status": 409,
+  "detail": "La revisione del contesto non è più corrente; ricaricare e riconfermare la selezione.",
+  "instance": "/internal/v1/macro-applications/<id>/release-reservations",
+  "code": "CATALOG_REVISION_CONFLICT",
+  "correlationId": "<id>",
+  "retryable": false,
+  "currentRevision": "<opaque-revision-corrente>"
+}
+```
 
 Una mutation Catalog che cambierebbe il release-context mentre esiste almeno una reservation `HELD` viene rifiutata con `409 CATALOG_CONTEXT_RESERVED` e `retryable: true`; non viene accodata. Il contesto si sblocca solo quando tutte le reservation della macro-app sono `COMPLETED` o `CANCELLED`.
 
@@ -474,15 +509,46 @@ Una mutation Catalog che cambierebbe il release-context mentre esiste almeno una
 
 **Decisione raccolta:** l'header `Idempotency-Key` è generato dal client (Angular) una volta per submit e riusato identico in caso di timeout o retry; `axon-release` lo persiste come `operationId`. `createdBy`, timestamp di audit (`capturedAt`) e autore della cattura (`capturedBy`) sono derivati lato server dall'identità autenticata e dall'orologio server, non accettati come autorevoli dal browser. `tagSource` registra per ogni item `gitlab` o `manuale`; `axon-release` ne valida l'enum, mentre la verifica server-side che un tag dichiarato `gitlab` provenga da una lettura live va definita col contratto Integrations. Lo snapshot deve includere tutti i componenti del contesto riservato; `axon-release` salva snapshot completo, `catalogRevision` e `reservationId` nella stessa transazione. `ReleaseCreated` in outbox viene aggiunto soltanto se in futuro è approvato un consumer MVP.
 
-Successo: `201 Created`, `Location: /releases/v1/{releaseId}` e DTO con `releaseId`, macro-app, SemVer, base/target, stato `PIANIFICATO`, `catalogRevision`, tempi di audit e snapshot con provenienza per item. Il `201` segue il commit locale: se la finalizzazione reservation non è ancora riuscita, la Release resta creata, il Catalog resta fenced e il reconciler completa il lavoro; non restituire un errore di creazione per un commit già riuscito. Una ripetizione con la stessa chiave e lo stesso body restituisce lo stesso risultato senza duplicare la Release; stessa chiave con body diverso → `409 IDEMPOTENCY_KEY_REUSED`.
+Successo: `201 Created`, `Location: /releases/v1/{releaseId}` e DTO con `releaseId`, macro-app, SemVer, base/target, stato `PIANIFICATO`, `catalogRevision`, tempi di audit e snapshot con provenienza per item:
+
+```json
+{
+  "releaseId": "<id>",
+  "macroApplicationId": "<id>",
+  "semVer": "<major.minor.patch>",
+  "baseReleaseId": null,
+  "targetEnvironmentId": "<id>",
+  "state": "PIANIFICATO",
+  "notes": "<optional>",
+  "catalogRevision": "<opaque-revision>",
+  "createdAt": "<timestamp>",
+  "createdBy": "<sub-keycloak>",
+  "snapshot": [
+    { "componentId": "<id>", "tag": "<tag>", "tagSource": "gitlab", "capturedAt": "<timestamp>", "capturedBy": "<sub-keycloak>" }
+  ]
+}
+```
+
+Il `201` segue il commit locale: se la finalizzazione reservation non è ancora riuscita, la Release resta creata, il Catalog resta fenced e il reconciler completa il lavoro; non restituire un errore di creazione per un commit già riuscito. Una ripetizione con la stessa chiave e lo stesso body restituisce lo stesso risultato senza duplicare la Release; stessa chiave con body diverso → `409 IDEMPOTENCY_KEY_REUSED`. Il `reservationId` resta un dettaglio interno tra `axon-release` e `axon-catalog` e non viene esposto nella risposta pubblica (da confermare).
 
 #### Finalizzazione e riconciliazione reservation
 
-Dopo il commit Release, `axon-release` chiama `POST /internal/v1/release-reservations/{reservationId}/complete` con `operationId`; in caso di fallimento definitivo prima del commit chiama `/cancel`. Entrambi sono idempotenti e verificano la corrispondenza reservation/operation. Risposta candidata `204 No Content`; una transizione terminale incompatibile → `409 RESERVATION_STATE_CONFLICT`.
+Dopo il commit Release, `axon-release` chiama `POST /internal/v1/release-reservations/{reservationId}/complete` con `operationId`; in caso di fallimento definitivo prima del commit chiama `/cancel`. Entrambi sono idempotenti e verificano la corrispondenza reservation/operation. Risposta candidata `204 No Content`; una transizione terminale incompatibile (per esempio `COMPLETED` dopo `CANCELLED`) → `409 RESERVATION_STATE_CONFLICT` con stato corrente nell'estensione Problem Details.
 
-`axon-catalog` interroga `GET /internal/v1/release-operations/{operationId}` su `axon-release`. `200` restituisce stato durevole `PREPARING`, `COMMITTED` (con `releaseId` e `reservationId`) o `ABORTED`; un `404` mentre Catalog possiede una reservation è anomalo e non autorizza lo sblocco. Commit confermato completa la reservation, abort confermato la cancella; stato in corso/timeout mantiene il lock, ritenta e genera allarme oltre la soglia concordata.
+`axon-catalog` interroga `GET /internal/v1/release-operations/{operationId}` su `axon-release`. `200` restituisce stato durevole:
 
-Gli errori usano RFC 9457 (`application/problem+json`) e i codici Axon stabili. Oltre ai conflitti sopra, si prevedono `422 SNAPSHOT_INVALID` senza salvataggio e `503`/`504` se Catalog è indisponibile prima della reservation; non deve restare una Release parziale. **Decisione raccolta:** il `201` scatta dopo il commit locale di Release e snapshot; la finalizzazione reservation procede in modo asincrono e il Catalog resta fenced fino alla riconciliazione. Restano da approvare DTO definitivi, codici e dettagli Problem Details, contenuto completo del release-context e transizioni endpoint.
+```json
+{
+  "operationId": "<stable-idempotency-key>",
+  "state": "COMMITTED",
+  "releaseId": "<id>",
+  "reservationId": "<id>"
+}
+```
+
+dove `state` è `PREPARING`, `COMMITTED` (con `releaseId` e `reservationId`) o `ABORTED`; `releaseId`/`reservationId` sono presenti solo nello stato terminale pertinente. Un `404` mentre Catalog possiede una reservation è anomalo e non autorizza lo sblocco. Commit confermato completa la reservation, abort confermato la cancella; stato in corso/timeout mantiene il lock, ritenta e genera allarme oltre la soglia concordata.
+
+Gli errori usano RFC 9457 (`application/problem+json`) e i codici Axon stabili. Oltre ai conflitti sopra, si prevedono `422 SNAPSHOT_INVALID` senza salvataggio e `503`/`504` se Catalog è indisponibile prima della reservation; non deve restare una Release parziale. **Decisione raccolta:** il `201` scatta dopo il commit locale di Release e snapshot; la finalizzazione reservation procede in modo asincrono e il Catalog resta fenced fino alla riconciliazione. Restano da approvare i DTO definitivi (tra cui l'esposizione o meno di `reservationId` nella risposta pubblica, il contenuto esatto del release-context e la rappresentazione della `catalogRevision`), i codici e i dettagli Problem Details e le transizioni degli endpoint di stato Release.
 
 ## 6. Flussi di integrazione
 
