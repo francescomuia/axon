@@ -38,9 +38,9 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 
 | Servizio candidato | Responsabilità candidata | Dati di cui potrebbe essere owner | Dipendenze da definire |
 |---|---|---|---|
-| `axon-catalog` | Macro-app, componenti, ambienti e chiamate di amministrazione membership a Keycloak | Macro-app, componenti, ambienti e configurazioni di catalogo | Emette eventi di modifica catalogo; risponde in modo sincrono alle letture authoritative usate da `axon-release`; richiede validazione JQL interattiva a `axon-integrations`. |
-| `axon-release` | Release, snapshot, confronto, promozioni e transizioni di stato | Release, snapshot, promozioni e audit correlato | Legge in modo sincrono il catalogo corrente durante la creazione; riceve tag live da `axon-integrations`; pubblica eventi asincroni dopo commit. |
-| `axon-integrations` | Adapter GitLab/Jira/SMTP, token tecnici, query incident e reminder | Configurazioni/credenziali d'integrazione, esiti e consegne notifiche | Risponde sincronicamente a letture tag/JQL interattive; consuma eventi per processi durevoli e notifiche. |
+| `axon-catalog` | Macro-app, componenti, ambienti e chiamate di amministrazione membership a Keycloak | Macro-app, componenti, ambienti e configurazioni di catalogo | Può emettere eventi di modifica catalogo quando saranno identificati i consumer; risponde in modo sincrono alle letture authoritative usate da `axon-release`; richiede validazione JQL interattiva a `axon-integrations`. |
+| `axon-release` | Release, snapshot, confronto, promozioni e transizioni di stato | Release, snapshot, promozioni e audit correlato | Legge in modo sincrono il catalogo corrente durante la creazione e riceve tag live da `axon-integrations`; eventi asincroni solo per consumer approvati. |
+| `axon-integrations` | Adapter GitLab/Jira/SMTP, token tecnici, query incident e reminder | Configurazioni/credenziali d'integrazione, esiti e consegne notifiche | Risponde sincronicamente a letture tag/JQL interattive; eventuali consumer di eventi cross-service sono da identificare. Il reminder corrente è un processo interno al servizio. |
 
 Questa ripartizione implica quattro immagini/deployment complessivi includendo Angular. Il taglio meno granulare `axon-core` (catalogo+Release) e `axon-integrations` resta un'alternativa non selezionata in questa fase: avrebbe tre immagini totali e meno contratti interni, ma non rispetta la direzione scelta dei tre servizi di dominio.
 
@@ -325,7 +325,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 |---|---|
 | Sessione/utente | `GET /catalog/me`: identità, ruoli scoped e macro-app, senza token esterni. |
 | Macro-app | `GET/POST /catalog/macro-applications`; `GET/PATCH /catalog/macro-applications/{id}`. Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
-| Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; il servizio catalogo invia eventi asincroni per aggiornare gli altri servizi. |
+| Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
 | Catalogo | CRUD essenziale sotto `/catalog/macro-applications/{id}/components` e `/environments`; disattivazione componenti fuori MVP. |
 | GitLab | Sotto `/integrations/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
 | Release | Sotto `/releases`: creazione, dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
