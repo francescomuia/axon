@@ -644,11 +644,11 @@ Un componente è `modified` quando il tag differisce tra base e Release; un comp
 
 ### 5.5 Contratti request/response: macro-applicazioni, componenti e ambienti (bozza)
 
-JWT utente per tutti gli endpoint; membership scoped alla macro-app per componenti/ambienti (`DEVELOPER` o `TEAM_LEADER`, secondo A-12) e `AXON_ADMIN` per amministrazione globale (A-14, senza permessi Team Leader impliciti). La lista delle macro-app mostra solo le proprie, salvo `AXON_ADMIN` che le vede tutte. Nessuna cancellazione in MVP (la disattivazione componenti è fuori MVP). Liste paginate con convenzione comune: parametri `page` (0-based, default `0`) e `size` (default `20`, massimo `100`); envelope `{ "items": [...], "page": 0, "size": 20, "totalItems": 123 }` e ordinamento deterministico per nome. In conflitto di unicità → `409 CATALOG_NAME_CONFLICT` (nuovo codice stabile proposto).
+JWT utente per tutti gli endpoint; membership scoped alla macro-app per componenti/ambienti (`DEVELOPER` o `TEAM_LEADER`, secondo A-12) e `AXON_ADMIN` per amministrazione globale (A-14, senza permessi Team Leader impliciti). La lista delle macro-app mostra solo le proprie, salvo `AXON_ADMIN` che le vede tutte. Nessuna cancellazione in MVP (la disattivazione componenti è fuori MVP). **Decisione raccolta:** `CATALOG_NAME_CONFLICT` (409) con `invalidParams` che indica il campo in conflitto (nuovo codice stabile confermato). Convenzione di paginazione confermata: parametri `page` (0-based, default `0`) e `size` (default `20`, massimo `100`); envelope `{ "items": [...], "page": 0, "size": 20, "totalItems": 123 }` e ordinamento deterministico per nome.
 
 #### Macro-applicazioni
 
-`POST /catalog/v1/macro-applications` — richiede ruolo Developer o Team Leader (abilitato) oppure `AXON_ADMIN`; il creatore viene associato automaticamente come primo membro. Body:
+`POST /catalog/v1/macro-applications` — richiede ruolo Developer o Team Leader (abilitato) oppure `AXON_ADMIN`; **decisione raccolta:** il creatore viene associato automaticamente come Team Leader della macro-app. Body:
 
 ```json
 { "name": "<nome-unico>", "description": "<optional>" }
@@ -668,9 +668,9 @@ JWT utente per tutti gli endpoint; membership scoped alla macro-app per componen
 }
 ```
 
-`name` univoco a livello di organizzazione; duplicato → `409 CATALOG_NAME_CONFLICT`. `GET /catalog/v1/macro-applications` (lista paginata), `GET /catalog/v1/macro-applications/{macroApplicationId}` (dettaglio, stessi campi del DTO), `PATCH /catalog/v1/macro-applications/{macroApplicationId}` (`name` e/o `description`; last-write-wins con audit autore/timestamp; `name` concorrente invariato → stesso codice di conflitto). Le modifiche alla macro-app non alterano il release-context (che non include nome/descrizione) e non sono fenced.
+`name` univoco a livello di organizzazione (proposta da confermare); duplicato → `409 CATALOG_NAME_CONFLICT`. `GET /catalog/v1/macro-applications` (lista paginata), `GET /catalog/v1/macro-applications/{macroApplicationId}` (dettaglio, stessi campi del DTO), `PATCH /catalog/v1/macro-applications/{macroApplicationId}` (`name` e/o `description`; last-write-wins con audit autore/timestamp; `name` concorrente invariato → stesso codice di conflitto). Le modifiche alla macro-app non alterano il release-context (che non include nome/descrizione) e non sono fenced.
 
-Il ruolo di membership assegnato automaticamente al creatore e la gestione dei membri (AXON_ADMIN, gruppi Keycloak) restano fuori da questo contratto.
+La gestione dei membri (AXON_ADMIN, gruppi Keycloak, `MembershipChanged`) resta fuori da questo contratto.
 
 #### Componenti
 
@@ -690,7 +690,7 @@ Sotto `/catalog/v1/macro-applications/{macroApplicationId}/components` — elenc
 }
 ```
 
-`repositoryRef` è il riferimento opaco al progetto GitLab (per esempio `gruppo/progetto`), non un URL con credenziali. `incidentJql` è facoltativa ed è validata on-demand dalla UI via `axon-integrations` (token tecnico) prima del salvataggio; la policy di validazione lato server (bloccante o meno) resta da confermare. Creazione e modifica di campi rilevanti per il release-context (`name`, `repositoryRef`) alterano `catalogRevision` e sono bloccate durante `HELD` → `409 CATALOG_CONTEXT_RESERVED`; una modifica che include solo `incidentJql` non altera la revisione e non è bloccata. `name` e `repositoryRef` sono univoci per macro-app → `409 CATALOG_NAME_CONFLICT`. Audit su ogni modifica (autore/timestamp), last-write-wins.
+`repositoryRef` è il riferimento opaco al progetto GitLab (per esempio `gruppo/progetto`), non un URL con credenziali. **Decisione raccolta:** `incidentJql` è facoltativa; viene validata on-demand dalla UI via `axon-integrations` (token tecnico) prima del salvataggio e il save non è bloccante (nessuna dipendenza sincrona da Jira). Creazione e modifica di campi rilevanti per il release-context (`name`, `repositoryRef`) alterano `catalogRevision` e sono bloccate durante `HELD` → `409 CATALOG_CONTEXT_RESERVED`; una modifica che include solo `incidentJql` non altera la revisione e non è bloccata. `name` e `repositoryRef` sono univoci per macro-app → `409 CATALOG_NAME_CONFLICT`. Audit su ogni modifica (autore/timestamp), last-write-wins.
 
 #### Ambienti
 
