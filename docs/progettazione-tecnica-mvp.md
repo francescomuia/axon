@@ -373,9 +373,9 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 | Area | Operazioni indicative |
 |---|---|
 | Sessione/utente | `GET /catalog/v1/me`: identità, ruoli scoped e macro-app, senza token esterni. |
-| Macro-app | `GET/POST /catalog/v1/macro-applications`; `GET/PATCH /catalog/v1/macro-applications/{id}`. Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
+| Macro-app | `GET/POST /catalog/v1/macro-applications`; `GET/PATCH /catalog/v1/macro-applications/{id}` (contratti in §5.5). Creazione consentita a Developer/Team Leader abilitati e associa il creatore come primo membro. |
 | Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
-| Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments`; disattivazione componenti fuori MVP. |
+| Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments` (contratti in §5.5); disattivazione componenti fuori MVP. |
 | GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
 | Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita (contratti in §5.3 e §5.4). |
 | Promozioni | `POST /releases/v1/{id}/promotions` e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader scoped alla macro-app. |
@@ -554,7 +554,7 @@ Dopo il commit Release, `axon-release` chiama `POST /internal/v1/release-reserva
 
 dove `state` è `PREPARING`, `COMMITTED` (con `releaseId` e `reservationId`) o `ABORTED`; `releaseId`/`reservationId` sono presenti solo nello stato terminale pertinente. Un `404` mentre Catalog possiede una reservation è anomalo e non autorizza lo sblocco. **Decisione raccolta:** gli endpoint interni `release-operations` sono accessibili solo ad `axon-catalog` con audience `axon-release` e scope minimo `read:release-operations`; nessun altro client interno è autorizzato in lettura. **Decisione raccolta:** ogni Problem Details Axon include `code` e `correlationId`; `CATALOG_REVISION_CONFLICT` aggiunge `currentRevision`; `CATALOG_CONTEXT_RESERVED` e gli altri conflitti includono `retryable` (`true`/`false`); `SNAPSHOT_INVALID` aggiunge `invalidParams` con i componenti mancanti o in eccesso. `detail` resta sanificato e non espone body upstream. Commit confermato completa la reservation, abort confermato la cancella; stato in corso/timeout mantiene il lock, ritenta e genera allarme oltre la soglia concordata.
 
-Gli errori usano RFC 9457 (`application/problem+json`) e i codici Axon stabili. Oltre ai conflitti sopra, si prevedono `422 SNAPSHOT_INVALID` senza salvataggio e `503`/`504` se Catalog è indisponibile prima della reservation; non deve restare una Release parziale. **Decisione raccolta:** il `201` scatta dopo il commit locale di Release e snapshot; la finalizzazione reservation procede in modo asincrono e il Catalog resta fenced fino alla riconciliazione. **Decisione raccolta:** i codici stabili per questi conflitti sono `CATALOG_REVISION_CONFLICT`, `CATALOG_CONTEXT_RESERVED` (con `retryable: true`), `IDEMPOTENCY_KEY_REUSED`, `RESERVATION_STATE_CONFLICT` e `SNAPSHOT_INVALID`. **Decisioni raccolte:** DTO release-context minimale confermato; `reservationId` non esposto pubblicamente; `catalogRevision` come stringa opaca rigenerata a ogni modifica del contesto; endpoint complete/cancel distinti idempotenti (`204`) con `409 RESERVATION_STATE_CONFLICT` su transizione incompatibile; estensioni Problem Details `code`, `correlationId`, `retryable`, `currentRevision` (solo conflitti di revisione) e `invalidParams` (solo snapshot non valido); query `release-operations` limitata ad `axon-catalog` con scope `read:release-operations`. Restano da fissare l'algoritmo/collisione della `catalogRevision`, i campi esatti delle estensioni e le transizioni degli endpoint di stato Release.
+Gli errori usano RFC 9457 (`application/problem+json`) e i codici Axon stabili. Oltre ai conflitti sopra, si prevedono `422 SNAPSHOT_INVALID` senza salvataggio e `503`/`504` se Catalog è indisponibile prima della reservation; non deve restare una Release parziale. **Decisione raccolta:** il `201` scatta dopo il commit locale di Release e snapshot; la finalizzazione reservation procede in modo asincrono e il Catalog resta fenced fino alla riconciliazione. **Decisione raccolta:** i codici stabili per questi conflitti sono `CATALOG_REVISION_CONFLICT`, `CATALOG_CONTEXT_RESERVED` (con `retryable: true`), `IDEMPOTENCY_KEY_REUSED`, `RESERVATION_STATE_CONFLICT` e `SNAPSHOT_INVALID`. **Decisione raccolta (§5.4):** `RELEASE_STATE_CONFLICT` (409), `COMPARISON_NO_BASE` (409) e `BASE_RELEASE_INVALID` (422) sono confermati come codici stabili. **Decisioni raccolte:** DTO release-context minimale confermato; `reservationId` non esposto pubblicamente; `catalogRevision` come stringa opaca rigenerata a ogni modifica del contesto; endpoint complete/cancel distinti idempotenti (`204`) con `409 RESERVATION_STATE_CONFLICT` su transizione incompatibile; estensioni Problem Details `code`, `correlationId`, `retryable`, `currentRevision` (solo conflitti di revisione) e `invalidParams` (solo snapshot non valido); query `release-operations` limitata ad `axon-catalog` con scope `read:release-operations`. Restano da fissare l'algoritmo/collisione della `catalogRevision`.
 
 ### 5.4 Contratti request/response: dettaglio, modifica, manifest e confronto di Release (bozza)
 
@@ -641,6 +641,74 @@ Il manifest non viene persistito: è derivato dalla Release al momento della let
 ```
 
 Un componente è `modified` quando il tag differisce tra base e Release; un componente presente in una sola delle due è `modified` con il tag mancante reso `null`. La risposta evidenzia il sottoinsieme modificato per il rilascio indipendente (B-04/B-05). Nessun calcolo automatico della base da SemVer/data (B-02). Il caso di assenza di base è mostrato esplicitamente, senza fingere un confronto inesistente (A-06).
+
+### 5.5 Contratti request/response: macro-applicazioni, componenti e ambienti (bozza)
+
+JWT utente per tutti gli endpoint; membership scoped alla macro-app per componenti/ambienti (`DEVELOPER` o `TEAM_LEADER`, secondo A-12) e `AXON_ADMIN` per amministrazione globale (A-14, senza permessi Team Leader impliciti). La lista delle macro-app mostra solo le proprie, salvo `AXON_ADMIN` che le vede tutte. Nessuna cancellazione in MVP (la disattivazione componenti è fuori MVP). Liste paginate con convenzione comune: parametri `page` (0-based, default `0`) e `size` (default `20`, massimo `100`); envelope `{ "items": [...], "page": 0, "size": 20, "totalItems": 123 }` e ordinamento deterministico per nome. In conflitto di unicità → `409 CATALOG_NAME_CONFLICT` (nuovo codice stabile proposto).
+
+#### Macro-applicazioni
+
+`POST /catalog/v1/macro-applications` — richiede ruolo Developer o Team Leader (abilitato) oppure `AXON_ADMIN`; il creatore viene associato automaticamente come primo membro. Body:
+
+```json
+{ "name": "<nome-unico>", "description": "<optional>" }
+```
+
+`201 Created`, `Location: /catalog/v1/macro-applications/{macroApplicationId}`, corpo col DTO:
+
+```json
+{
+  "macroApplicationId": "<id>",
+  "name": "<nome-unico>",
+  "description": "<optional>",
+  "createdAt": "<timestamp>",
+  "createdBy": "<sub-keycloak>",
+  "updatedAt": "<timestamp>",
+  "updatedBy": "<sub-keycloak>"
+}
+```
+
+`name` univoco a livello di organizzazione; duplicato → `409 CATALOG_NAME_CONFLICT`. `GET /catalog/v1/macro-applications` (lista paginata), `GET /catalog/v1/macro-applications/{macroApplicationId}` (dettaglio, stessi campi del DTO), `PATCH /catalog/v1/macro-applications/{macroApplicationId}` (`name` e/o `description`; last-write-wins con audit autore/timestamp; `name` concorrente invariato → stesso codice di conflitto). Le modifiche alla macro-app non alterano il release-context (che non include nome/descrizione) e non sono fenced.
+
+Il ruolo di membership assegnato automaticamente al creatore e la gestione dei membri (AXON_ADMIN, gruppi Keycloak) restano fuori da questo contratto.
+
+#### Componenti
+
+Sotto `/catalog/v1/macro-applications/{macroApplicationId}/components` — elenco paginato, dettaglio, creazione e modifica (nessun delete in MVP):
+
+```json
+{
+  "componentId": "<id>",
+  "macroApplicationId": "<id>",
+  "name": "<nome-univoco-per-macro-app>",
+  "repositoryRef": "<project-path>",
+  "incidentJql": "<optional>",
+  "createdAt": "<timestamp>",
+  "createdBy": "<sub-keycloak>",
+  "updatedAt": "<timestamp>",
+  "updatedBy": "<sub-keycloak>"
+}
+```
+
+`repositoryRef` è il riferimento opaco al progetto GitLab (per esempio `gruppo/progetto`), non un URL con credenziali. `incidentJql` è facoltativa ed è validata on-demand dalla UI via `axon-integrations` (token tecnico) prima del salvataggio; la policy di validazione lato server (bloccante o meno) resta da confermare. Creazione e modifica di campi rilevanti per il release-context (`name`, `repositoryRef`) alterano `catalogRevision` e sono bloccate durante `HELD` → `409 CATALOG_CONTEXT_RESERVED`; una modifica che include solo `incidentJql` non altera la revisione e non è bloccata. `name` e `repositoryRef` sono univoci per macro-app → `409 CATALOG_NAME_CONFLICT`. Audit su ogni modifica (autore/timestamp), last-write-wins.
+
+#### Ambienti
+
+Sotto `/catalog/v1/macro-applications/{macroApplicationId}/environments` — stesso pattern: elenco paginato, dettaglio, creazione, modifica; nessun delete in MVP. DTO minimale:
+
+```json
+{
+  "environmentId": "<id>",
+  "macroApplicationId": "<id>",
+  "name": "<nome-univoco-per-macro-app>",
+  "createdAt": "<timestamp>",
+  "createdBy": "<sub-keycloak>",
+  "updatedAt": "<timestamp>",
+  "updatedBy": "<sub-keycloak>"
+}
+```
+
+Gli ambienti non hanno ordine implicito e non si mappano destinazioni condivise (regola di dominio). Aggiunta e rinomina alterano `catalogRevision` e sono bloccate durante `HELD` (`409 CATALOG_CONTEXT_RESERVED`). `name` univoco per macro-app → `409 CATALOG_NAME_CONFLICT`.
 
 ## 6. Flussi di integrazione
 
