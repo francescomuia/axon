@@ -382,13 +382,13 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 
 **Decisione raccolta:** versionare per servizio con un prefisso major dopo il prefisso di routing: `/catalog/v1/...`, `/releases/v1/...` e `/integrations/v1/...`. Così ciascun servizio può evolvere il proprio contratto senza richiedere un cambio versione agli altri. Non aggiungere un ulteriore `/api` nel path, dato l'host dedicato `api.axon.fmuiapps.com`.
 
-Proposta da confermare: incrementi compatibili (per esempio nuovi campi opzionali o nuovi endpoint) restano nella stessa major; cambi incompatibili richiedono `/v2` per il servizio interessato. Durante una migrazione si possono servire in parallelo due major, con policy di deprecazione e rimozione comunicata ai client. Formato di `v1` e durata supporto delle versioni dismesse restano da concordare.
+**Decisione raccolta:** incrementi compatibili (per esempio nuovi campi opzionali o nuovi endpoint) restano nella stessa major; cambi incompatibili richiedono `/v2` per il servizio interessato. Durante una migrazione si possono servire in parallelo due major e la deprecazione va comunicata ai client. Restano da definire il formato preciso degli identificativi versione e la durata minima di supporto/deprecazione.
 
 #### Formato degli errori
 
 **Decisione raccolta:** usare RFC 9457 Problem Details con `Content-Type: application/problem+json`. Ogni errore include `type`, `title`, `status`, `detail` e `instance`; estensioni Axon: `code` stabile e `correlationId`. I client decidono sullo `status` e sul `code`, non analizzano il testo di `detail`.
 
-Proposta: per errori di validazione aggiungere `invalidParams` con nome del campo e motivo. Mappatura indicativa: `400` richiesta malformata, `401` autenticazione mancante/non valida, `403` autenticato ma non autorizzato, `404` risorsa assente, `409` conflitto di stato/revisione/reservation o chiave idempotente riusata con un payload diverso, `422` dati sintatticamente validi ma semanticamente non accettabili, `429` rate limit, `500` errore inatteso, `502`/`503`/`504` dipendenza upstream non valida/indisponibile/in timeout. Mappatura per endpoint e eventuali estensioni `retryable`/`Retry-After` restano da definire.
+**Decisione raccolta:** mappatura HTTP comune: `400` richiesta malformata, `401` autenticazione mancante/non valida, `403` autenticato ma non autorizzato, `404` risorsa assente, `409` conflitto di stato/revisione/reservation o chiave idempotente riusata con un payload diverso, `422` dati sintatticamente validi ma semanticamente non accettabili, `429` rate limit, `500` errore inatteso, `502`/`503`/`504` dipendenza upstream non valida/indisponibile/in timeout. I codici applicativi stabili restano specifici per endpoint; le estensioni `invalidParams`, `retryable` e `Retry-After` sono facoltative e vanno usate dove pertinenti.
 
 `detail` deve essere utile ma non contenere stack trace, query SQL, token, credenziali, dati personali non necessari o risposte grezze di sistemi terzi. I dettagli tecnici completi restano nei log protetti e si correlano tramite `correlationId`; gli errori di dipendenze interne sono tradotti nel Problem Details Axon, senza esporre il body upstream.
 
@@ -520,7 +520,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
 |---|---|---|---|
 | T-01 | Frontend/API routing | Host distinti confermati; major version per servizio (`/catalog/v1`, `/releases/v1`, `/integrations/v1`) raccolta | Confermare CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
-| T-02 | API | HTTP JSON REST; major version per servizio e RFC 9457 Problem Details raccolti; client credentials M2M/audience destinataria/TLS già concordati | Confermare mapping HTTP/codici Axon, path e accesso rete degli endpoint interni, scope, timeout e retry idempotenti. |
+| T-02 | API | HTTP JSON REST; major version per servizio, RFC 9457 e mappatura HTTP comune raccolti; client credentials M2M/audience destinataria/TLS già concordati | Definire codici Axon per endpoint, path/accesso rete degli endpoint interni, scope, timeout e retry idempotenti; fissare policy di compatibilità/deprecazione. |
 | T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
