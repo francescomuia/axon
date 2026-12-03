@@ -135,12 +135,17 @@ sequenceDiagram
     Rel->>Cat: Leggi composizione authoritative (sincrono)
     Cat-->>Rel: Componenti/ambienti correnti + revisione
     alt Catalogo disponibile e snapshot valido
-        Rel->>DB: Transazione: Release + snapshot completo + evento outbox
+        Rel->>DB: Transazione: Release + snapshot completo
+        opt Consumer ReleaseCreated approvato per MVP
+            Rel->>DB: Aggiunge evento outbox nella stessa transazione
+        end
         DB-->>Rel: Commit
         Rel-->>UI: Release PIANIFICATO
-        Dispatcher->>DB: Legge eventi outbox non pubblicati
-        DB-->>Dispatcher: ReleaseCreated
-        Dispatcher-->>Bus: Pubblica evento asincrono
+        opt Consumer ReleaseCreated approvato per MVP
+            Dispatcher->>DB: Legge eventi outbox non pubblicati
+            DB-->>Dispatcher: ReleaseCreated
+            Dispatcher-->>Bus: Pubblica evento asincrono
+        end
     else Catalogo non disponibile o snapshot incoerente
         Rel-->>UI: Errore esplicito - nessuna Release parziale
     end
@@ -158,10 +163,8 @@ sequenceDiagram
     participant UI as Angular
     participant Cat as axon-catalog
     participant KC as Keycloak Admin API
-    participant DB as Schema catalog (operazioni/outbox)
+    participant DB as Schema catalog (operazioni)
     participant Reconciler as Membership reconciler
-    participant Dispatcher as Outbox dispatcher
-    participant Bus as Broker (candidato RabbitMQ)
 
     Admin->>UI: Assegna utente a macro-app e ruolo
     UI->>Cat: Richiesta membership
@@ -170,23 +173,28 @@ sequenceDiagram
     Cat->>KC: Applica stato desiderato sul gruppo scoped
     KC-->>Cat: Esito
     alt Stato desiderato verificato in Keycloak
-        Cat->>DB: Completa operazione + MembershipChanged in outbox atomici
+        Cat->>DB: Completa operazione pending
+        opt Consumer MembershipChanged approvato per MVP
+            Cat->>DB: Aggiunge evento outbox nella stessa transazione
+        end
         DB-->>Cat: Commit
         Cat-->>UI: Conferma
-        Dispatcher->>DB: Legge eventi non pubblicati
-        DB-->>Dispatcher: MembershipChanged
-        Dispatcher-->>Bus: Pubblica evento asincrono
     else Errore transitorio o stato incerto
         Cat->>DB: Mantiene pending e registra prossimo retry
         Cat-->>UI: Operazione non ancora completata
         Reconciler->>DB: Recupera operazioni pending
         Reconciler->>KC: Rilegge/verifica e ripete idempotentemente stato desiderato
         KC-->>Reconciler: Stato verificato o ancora non disponibile
-        Reconciler->>DB: Al successo completa + aggiunge evento outbox
+        Reconciler->>DB: Al successo completa l'operazione
+        opt Consumer MembershipChanged approvato per MVP
+            Reconciler->>DB: Aggiunge evento outbox nella stessa transazione
+        end
     end
 ```
 
-**Decisioni raccolte per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key, applicare o verificare lo stato in Keycloak e aggiungere l'evento outbox soltanto quando lo stato desiderato è confermato. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. I retry usano backoff esponenziale con limite configurato; esaurito il limite l'operazione resta pending e viene segnalata agli `AXON_ADMIN` per verifica e nuovo tentativo esplicito. Numeri/intervalli, retention e dettagli dello stato esposto alla UI restano da definire.
+Finché non è approvato un consumer MVP, il workflow termina con il completamento locale dell'operazione e non pubblica `MembershipChanged` sul broker. Resta da decidere prima dell'implementazione se, in assenza di consumer, creare e trattenere record outbox oppure differirne la creazione; non lasciare un backlog indefinito senza retention/owner concordati.
+
+**Decisioni raccolte per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key e applicare o verificare lo stato in Keycloak. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. I retry usano backoff esponenziale con limite configurato; esaurito il limite l'operazione resta pending e viene segnalata agli `AXON_ADMIN` per verifica e nuovo tentativo esplicito. Numeri/intervalli, retention e dettagli dello stato esposto alla UI restano da definire. **Decisione successiva:** questo workflow durevole locale resta anche senza un consumer broker. La conferma Keycloak completa l'operazione nel DB e la pubblicazione broker è rinviata finché un consumer e un caso d'uso MVP non siano identificati. Quando attivato, l'evento outbox andrà scritto atomicamente con il completamento locale. Resta aperto se creare record outbox non pubblicati prima che esista il consumer; va deciso insieme a backlog, retention e ownership, senza accumuli indefiniti.
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione concordata è un access token breve con target 5–10 minuti. Durata esatta e rinnovo sono dettagli da confermare con i sistemisti.
 
@@ -200,18 +208,18 @@ Questa mappa confronta i flussi già descritti nei criteri MVP con i candidati e
 |---|---|---|---|
 | Creazione/modifica/promozione Release | `axon-release` possiede dati e transizioni; le richieste UI e le validazioni cross-service della creazione sono sincrone. | Nessun consumer asincrono concreto nei criteri MVP consultati. | `ReleaseCreated` e gli altri eventi Release restano candidati; non implementarli/pubblicarli finché non è definito un comportamento consumer. |
 | Modifiche catalogo → creazione Release | `axon-release` legge sincronicamente da `axon-catalog` la composizione authoritative e la revisione; non è prevista una proiezione locale del catalogo. | `axon-release` nella stessa richiesta sincrona, non un consumer di eventi. | Il flusso descritto non richiede un evento broker per il MVP. |
-| Membership Keycloak | `axon-catalog` persiste l'operazione pending, applica/verifica Keycloak e usa un reconciler per i pending; dopo conferma è previsto il completamento con evento outbox `MembershipChanged`. | Nessun servizio consumatore è nominato o collegato a un effetto MVP nelle specifiche attuali. | È l'unico flusso con outbox di evento esplicito nel disegno corrente; va identificato il consumer e il suo effetto, oppure va riesaminata insieme la necessità di pubblicare l'evento nel MVP. La necessità del workflow durevole locale resta distinta da quella del broker. |
+| Membership Keycloak | `axon-catalog` persiste l'operazione pending, applica/verifica Keycloak e usa un reconciler per i pending; dopo conferma completa l'operazione locale. | Nessun servizio consumatore è nominato o collegato a un effetto MVP nelle specifiche attuali. | Il workflow durevole locale resta nel MVP; la pubblicazione broker è rinviata finché non si identifica e approva un consumer. Se attivati, outbox e completamento locale saranno atomici; resta da definire se trattenere record outbox in attesa di consumer. |
 | Reminder scadenza token Jira | `axon-integrations` esegue il job, legge Keycloak e gestisce notifiche in-app/email con stato e idempotenza nel proprio schema. | Il job e i suoi componenti interni allo stesso servizio. | I requisiti attuali non identificano un consumer inter-servizio; la persistenza del job non richiede da sola RabbitMQ. |
 | Letture GitLab/Jira per interazione utente | `axon-integrations` risponde sincronicamente alla UI/API per tag e query. | Richiedente sincrono; nessun consumer di evento. | Nessun flusso broker identificato nei criteri MVP. |
 
-**Esito della ricognizione:** nei criteri MVP esaminati non emerge un consumer concreto per `ReleaseCreated`; nemmeno `MembershipChanged` ha ancora un servizio consumatore indicato, benché l'outbox sia nel disegno concordato. Quindi il passo progettuale utile è chiarire prima il consumer/effetto di `MembershipChanged` e se la pubblicazione broker è richiesta nel MVP. Fino a tale chiarimento, non introdurre consumer fittizi né implementare `ReleaseCreated`; questa mappa non annulla le decisioni già raccolte su persistenza pending, riconciliazione e outbox dopo conferma Keycloak.
+**Esito della ricognizione:** nei criteri MVP esaminati non emerge un consumer concreto per `ReleaseCreated` né per `MembershipChanged`. È concordato di mantenere il workflow locale durevole delle membership e rinviare l'evento broker finché non emerga un caso d'uso consumer concreto. Non introdurre consumer fittizi né implementare `ReleaseCreated`; questa mappa non annulla le decisioni raccolte su pending, riconciliazione e retry delle membership.
 
 #### Eventi di dominio candidati
 
 | Produttore | Evento candidato | Consumatori/uso |
 |---|---|---|
-| `axon-catalog` | `MacroApplicationCreated`, `ComponentChanged`, `EnvironmentChanged`, `MembershipChanged` | Proiezioni e aggiornamenti dei servizi che dipendono dal catalogo; nessun segreto nei payload. |
-| `axon-release` | `ReleaseCreated`, `PromotionRecorded`, `ReleaseCompleted`, `ReleaseReopened` | Audit/proiezioni e processi downstream; l'evento si pubblica solo dopo il commit. |
+| `axon-catalog` | `MacroApplicationCreated`, `ComponentChanged`, `EnvironmentChanged`, `MembershipChanged` | Eventuali proiezioni/aggiornamenti downstream; consumer MVP non identificati, nessun segreto nei payload. |
+| `axon-release` | `ReleaseCreated`, `PromotionRecorded`, `ReleaseCompleted`, `ReleaseReopened` | Eventuali audit/proiezioni/processi downstream; consumer MVP non identificati, pubblicazione solo dopo il commit e previa approvazione del caso d'uso. |
 | `axon-integrations` | `JiraCredentialUpdated`, `ReminderDeliveryRequested`, `ReminderDeliveryCompleted` | Tracciamento reminder e aggiornamento dello stato di consegna; mai includere token o credenziali. |
 
 Nomi e schemi sono candidati, non tutti approvati. Per `ReleaseCreated` non è ancora identificato un consumer MVP concreto. **Direzione concordata:** non inventare un consumer e non implementare/pubblicare l'evento finché non sono definiti il caso d'uso e il servizio responsabile; il diagramma mostra una possibile architettura futura, non autorizza da solo l'implementazione.
@@ -465,7 +473,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-18 | Struttura gruppi ruolo | Filtro mapper `^/Axon/.*` testato; `sub` UUID stabile; gruppi estranei esclusi | Definire convenzione gruppo macro-app+ruolo, claim browser accettati da tutti i backend necessari e verificare dimensione massima del token. |
 | T-19 | Revoca membership e access token | Token di test 300 s; decisione SPA refresh OIDC in memoria, senza localStorage/iframe; claim aggiornati al refresh, JWT corrente valido fino a scadenza | Collaudare refresh/rotazione/logout e aggiornamento claim post-revoca con la libreria OIDC; confermare lifespan sul realm target. |
 | T-20 | Autenticazione service-to-service | M2M `axon-catalog-service` → `axon-integrations-api` testato con audience destinataria unica, 300 s; client separati da Admin API. Token utente Angular: decisione `aud=axon-api` condivisa sui tre backend. | Configurare/testare l'audience browser su tutte le API; completare ogni direzione M2M, test rifiuto audience errata, scope, provisioning e rotazione credenziali. |
-| T-21 | Recovery membership Keycloak | Decisione raccolta: operazione pending persistita, retry idempotente con backoff esponenziale limitato; dopo il limite resta pending e viene segnalata ad `AXON_ADMIN`; evento outbox solo dopo conferma dello stato desiderato, nessuna compensazione automatica | Definire valori backoff/limite, retention e stato/feedback UI per operazioni pendenti o bloccate. |
+| T-21 | Recovery membership Keycloak | Decisione raccolta: operazione pending persistita, retry idempotente con backoff esponenziale limitato; dopo il limite resta pending e viene segnalata ad `AXON_ADMIN`; nessuna compensazione automatica. Pubblicazione broker di `MembershipChanged` differita finché un consumer MVP non è identificato; se attivata, evento outbox solo dopo conferma dello stato desiderato e nella stessa transazione del completamento locale. Da decidere se trattenere righe outbox prima dell'attivazione. | Definire valori backoff/limite, retention e stato/feedback UI per operazioni pendenti o bloccate; identificare l'eventuale consumer prima di attivare la pubblicazione broker. |
 
 ## 11. Criterio di approvazione
 
