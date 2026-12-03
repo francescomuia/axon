@@ -54,6 +54,37 @@ Il progetto adotta un'architettura modulare gestita tramite Git Submodules. La m
 
 *(Nota: Il repository di radice funge da **orchestratore/superproject**, gestendo la coerenza delle versioni tra i vari moduli).*
 
+## Build & test
+
+Tutti i comandi vanno eseguiti dalla directory del repository indicato. I tempi sono indicativi, misurati sullo scaffold attuale con dipendenze già in cache; la prima esecuzione può richiedere 1–3 minuti in più per il download delle dipendenze e delle immagini container.
+
+| Repository | Build | Test | Lint | Tempi indicativi (cache calda) |
+| :--- | :--- | :--- | :--- | :--- |
+| **`axon-catalog`** | `./mvnw clean package -DskipTests` | `./mvnw test` | Non configurato | build ~10 s; test ~5 s |
+| **`axon-release`** | `./mvnw clean package -DskipTests` | `./mvnw test` | Non configurato | build ~10 s; test ~6 s |
+| **`axon-integrations`** | `./mvnw clean package -DskipTests` | `./mvnw test` | Non configurato | build ~10 s; test ~6 s |
+| **`axon-common`** | `./mvnw clean install -DskipTests` | `./mvnw test` | Non configurato | build ~2 s; test ~2 s |
+| **`axon-poc`** | `./mvnw clean package -DskipTests` | `./mvnw test` | Non configurato | build ~10 s; test ~5 s |
+| **`axon-web`** | `npm run build` | `npm test -- --watch=false` | `npm run lint` | build ~3 s; test ~3 s; lint ~1 s |
+
+Note:
+
+- **Lint Java:** nessun plugin Checkstyle, Spotless o PMD è configurato nei POM dei moduli backend; il lint non è quindi disponibile. Il frontend usa ESLint tramite `npm run lint`.
+- **Test backend:** i moduli sono ancora privi di test; la suite crescerà con l'implementazione. Per la verifica completa usare `./mvnw clean verify`; gli integration test restano disattivati di default da `skipITs=true` e si abilitano con `-DskipITs=false`.
+- **Web:** eseguire `npm ci` una volta (o dopo modifiche a `package-lock.json`) prima della prima build. `npm test` entra in watch mode quando eseguito in un terminale interattivo; in CI usare `--watch=false`.
+
+### Porte di sviluppo
+
+| Servizio | Porta | URL locale | Avvio |
+| :--- | ---: | :--- | :--- |
+| `axon-catalog` | 8080 | <http://localhost:8080> | `./mvnw quarkus:dev` |
+| `axon-release` | 8081 | <http://localhost:8081> | `./mvnw quarkus:dev -Dquarkus.http.port=8081` |
+| `axon-integrations` | 8082 | <http://localhost:8082> | `./mvnw quarkus:dev -Dquarkus.http.port=8082` |
+| `axon-web` | 4200 | <http://localhost:4200> | `npm start` |
+
+> [!NOTE]
+> La mappa è una convenzione di sviluppo. I backend non hanno ancora `quarkus.http.port` nei rispettivi `application.properties`: per release e integrations la porta diversa da 8080 è ottenuta con l'override indicato. `axon-poc` non fa parte della mappa; se avviato insieme agli altri servizi, usare un override, ad esempio `-Dquarkus.http.port=8083`. In dev mode il Dev UI è disponibile su `http://localhost:<porta>/q/dev/`.
+
 ---
 
 ### Regole sui Confini dei Servizi (§3.1 del design approvato)
