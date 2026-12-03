@@ -44,11 +44,11 @@ Nessun segreto o token va riportato in questo documento, nel codice, nelle immag
 
 Questa ripartizione implica quattro immagini/deployment complessivi includendo Angular. Il taglio meno granulare `axon-core` (catalogo+Release) e `axon-integrations` resta un'alternativa non selezionata in questa fase: avrebbe tre immagini totali e meno contratti interni, ma non rispetta la direzione scelta dei tre servizi di dominio.
 
-**Decisioni raccolte:** uno schema PostgreSQL e un changelog Liquibase per ciascun servizio; eventi asincroni per propagazione e processi durevoli; letture/validazioni interattive sincrone; OAuth 2.0 client credentials per l'autenticazione service-to-service, con identità macchina distinta per servizio e TLS; outbox transazionale e deduplicazione/inbox consumer, con garanzia at-least-once. In particolare `axon-release` legge il catalogo authoritative al momento della creazione e, se `axon-catalog` non risponde, non salva una Release parziale. Restano da progettare il trasporto degli eventi, identificativi/contratti, retry/recovery operativi e la coerenza in caso di modifica concorrente del catalogo. Audience, scope/permessi, provisioning dei client e custodia delle credenziali tecniche OAuth devono essere concordati con i sistemisti; non inoltrare il bearer token dell'utente come autenticazione tra servizi. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
+**Decisioni raccolte:** uno schema PostgreSQL e un changelog Liquibase per ciascun servizio; eventi asincroni per propagazione e processi durevoli; letture/validazioni interattive sincrone; OAuth 2.0 client credentials per l'autenticazione service-to-service, con identità macchina distinta per servizio e TLS; outbox transazionale e deduplicazione/inbox consumer, con garanzia at-least-once. In particolare `axon-release` legge il catalogo authoritative al momento della creazione e, se `axon-catalog` non risponde, non salva una Release parziale. Trasporto degli eventi, retry/recovery e coerenza concorrente sono raccolti (policy outbox e `MembershipChanged` in §3.3; reservation/fencing in §3.4 e §5.3); il broker va ancora approvato con i sistemisti. Audience, scope/permessi, provisioning dei client e custodia delle credenziali tecniche OAuth devono essere concordati con i sistemisti; non inoltrare il bearer token dell'utente come autenticazione tra servizi. Ogni servizio avrà almeno una replica iniziale secondo la decisione operativa esistente.
 
-**Direzione approvata per affidabilità eventi:** il produttore salva l'evento nell'outbox nella stessa transazione del dato di dominio; un publisher lo inoltra al broker con retry. La consegna è at-least-once, quindi i consumer registrano/deduplicano l'`eventId` (inbox o meccanismo equivalente) prima di applicare l'effetto, tollerando riconsegne. Il broker, retention, backoff, DLQ e runbook di recovery restano da definire.
+**Direzione approvata per affidabilità eventi:** il produttore salva l'evento nell'outbox nella stessa transazione del dato di dominio; un publisher lo inoltra al broker con retry. La consegna è at-least-once, quindi i consumer registrano/deduplicano l'`eventId` (inbox o meccanismo equivalente) prima di applicare l'effetto, tollerando riconsegne. Il broker resta da approvare operativamente dai sistemisti (RabbitMQ è la shortlist candidata); retention, dispatcher, DLQ e backlog sono definiti nella policy in §3.3; il runbook di recovery va predisposto prima di attivare il dispatcher.
 
-**Proposta per il contratto eventi:** envelope comune con `eventId`, `eventType`, `schemaVersion`, `occurredAt`, `correlationId` e identificativo dell'aggregato; payload minimo e privo di segreti. Nomi, schema e versionamento degli eventi non sono ancora approvati; non si assume un message broker specifico.
+**Contratto eventi:** envelope comune fissato in §3.3 insieme alla policy outbox; `ReleaseCreated` e `MembershipChanged` restano candidati finché non sono approvati consumer; non si assume un broker specifico: RabbitMQ è la shortlist candidata, subordinata ad approvazione dei sistemisti.
 
 Angular presenta i dati e guida i flussi, ma non è l'autorità per permessi o transizioni. Quarkus applica tutte le regole e registra autore e timestamp usando l'identità autenticata.
 
@@ -58,7 +58,7 @@ Angular presenta i dati e guida i flussi, ma non è l'autorità per permessi o t
 
 Con origini browser distinte, il backend dovrà consentire CORS dall'origine Angular `https://axon.fmuiapps.com` e gli header/metodi necessari al bearer token OIDC. La policy precisa (preflight, header e uso/non uso di cookie) va concordata; niente wildcard in produzione. Nginx Ingress instrada ogni host verso i workload approvati.
 
-**Proposta di routing API:** un solo host `api.axon.fmuiapps.com`, con path separati per catalogo, Release e integrazioni instradati dall'Ingress ai rispettivi servizi (ad esempio `/catalog/*`, `/releases/*`, `/integrations/*`). Non è stato scelto un API gateway dedicato. Prefissi e riscritture restano da confermare.
+**Decisione raccolta:** un solo host `api.axon.fmuiapps.com`; l'Ingress API condiviso instrada per prefisso (`/catalog/*` → `axon-catalog`, `/releases/*` → `axon-release`, `/integrations/*` → `axon-integrations`) con path preservato, senza riscrittura; nessun API gateway dedicato; gli endpoint interni non sono esposti dall'Ingress (§5.2).
 
 La scelta dell'host non stabilisce immagini base, porte, path di health, regole di rewrite o valori Helm: sono dettagli di deploy. I sistemisti dovranno predisporre DNS, TLS e Ingress anche per `api.axon.fmuiapps.com`.
 
@@ -381,24 +381,25 @@ I nomi sono indicativi e devono essere rivisti prima di scrivere changeset. Le e
 | `user_gitlab_oauth_credential` | Subject Keycloak, credenziali delegate GitLab associate all'utente (access/refresh token se emessi), scope, scadenza e versione chiave; cifratura applicativa e accesso esclusivo a `axon-integrations`. Nessun token restituito al frontend. |
 | `user_jira_oauth_credential` | Eventuali credenziali Jira 3LO associate al subject; segregate per utente, cifrate applicativamente e accessibili solo al servizio integrazioni. Persistenza/durata dipendono dal gate 3LO e dalla policy Atlassian. |
 | `audit_event` | Attore, macro-app, entità, operazione, timestamp e attributi non segreti necessari a ricostruire le modifiche. Non registrare token, header di autenticazione o payload sensibili. |
-| `notification_delivery` | Destinatario, tipo, riferimento alla scadenza, canale, timestamp ed esito; chiave di idempotenza contro invii duplicati. |
-| Outbox/inbox eventi | Persistenza atomica degli eventi in uscita e deduplicazione dei consumi (garanzia at-least-once); payload senza segreti. Nomi/schema fisici, trasporto e retention restano dettagli aperti. |
+| `notification_delivery` | Destinatario, tipo, riferimento alla scadenza, canale, timestamp ed esito; vincolo univoco `(macro-app, scadenza, utente, canale)` contro invii duplicati; stati `PENDING`/`SENT`/`FAILED`/`SKIPPED`/`SUPERSEDED` (§6.4). |
+| Outbox/inbox eventi | Persistenza atomica degli eventi in uscita e deduplicazione dei consumi (garanzia at-least-once); payload senza segreti. Retention senza purge automatico, ownership e gestione backlog/DLQ definiti in §3.3; il trasporto va approvato con i sistemisti. |
 
 ### 4.1 Vincoli transazionali da preservare
 
-- Creazione Release e snapshot devono avvenire atomicamente nello schema owner di `axon-release`: nessuna Release `PIANIFICATO` con snapshot incompleto. La fotografia dei componenti/tag ricevuta da `axon-catalog`/`axon-integrations` deve essere identificabile e coerente; la gestione di aggiornamenti concorrenti è da progettare.
+- Creazione Release e snapshot devono avvenire atomicamente nello schema owner di `axon-release`: nessuna Release `PIANIFICATO` con snapshot incompleto. La fotografia dei componenti/tag ricevuta da `axon-catalog`/`axon-integrations` deve essere identificabile e coerente; la coerenza concorrente è garantita dalla reservation/fencing del Catalog (§3.4, §5.3): nessuna Release parziale e nessuna modifica del contesto durante la creazione.
 - SemVer univoca per macro-app; versione immutabile dopo la creazione.
 - Una sola promozione per ambiente per Release.
 - Passaggio a `IN CORSO` al primo avvio della promozione; completamento esplicito del Team Leader solo dopo la promozione al target corrente.
 - L'aggiunta di un target a una Release `COMPLETATO` la riporta a `IN CORSO`; non impone promozioni negli ambienti intermedi.
 - Modifica di base, snapshot e note consentita solo in `PIANIFICATO`, con audit.
-- Membership e ruolo scoped vengono controllati sul server a ogni richiesta che opera su una macro-app, usando i claim di gruppo Keycloak nel token; l'effetto delle revoche dipende da durata/refresh del token, da definire.
+- Membership e ruolo scoped vengono controllati sul server a ogni richiesta che opera su una macro-app, usando i claim di gruppo Keycloak nel token; l'effetto delle revoche dipende da durata/refresh del token, da confermare con i sistemisti.
+- Né la creazione né la modifica della Release avviano pipeline o deployment (A-08); l'automazione CD per Axon è rinviata al primo deploy manuale.
 
 L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle transazioni resta da concordare con i DBA e nella progettazione implementativa.
 
 ## 5. API applicativa — bozza
 
-**Stato:** API HTTP JSON sul host `api.axon.fmuiapps.com`, protette da bearer token OIDC e instradate per prefisso al servizio owner (`/catalog`, `/releases`, `/integrations`). I contratti sono dettagliati in §5.1–§5.9 e incorporano le decisioni raccolte; restano bozze da rivedere prima dell'implementazione. Il versionamento e gli errori comuni sono in §5.1 e §5.8.
+**Stato:** API HTTP JSON sul host `api.axon.fmuiapps.com`, protette da bearer token OIDC e instradate per prefisso al servizio owner (`/catalog`, `/releases`, `/integrations`). I contratti sono dettagliati in §5.1–§5.10 e incorporano le decisioni raccolte; restano bozze da rivedere prima dell'implementazione. Il versionamento e gli errori comuni sono in §5.1 e §5.8.
 
 | Area | Operazioni indicative |
 |---|---|
@@ -713,6 +714,8 @@ Sotto `/catalog/v1/macro-applications/{macroApplicationId}/components` — elenc
   "name": "<nome-univoco-per-macro-app>",
   "repositoryRef": "<project-path>",
   "incidentJql": "<optional>",
+  "incidentJqlStatus": "UNVALIDATED",
+  "incidentJqlValidatedAt": null,
   "createdAt": "<timestamp>",
   "createdBy": "<sub-keycloak>",
   "updatedAt": "<timestamp>",
@@ -720,7 +723,7 @@ Sotto `/catalog/v1/macro-applications/{macroApplicationId}/components` — elenc
 }
 ```
 
-`repositoryRef` è il riferimento opaco al progetto GitLab (per esempio `gruppo/progetto`), non un URL con credenziali. **Decisione raccolta:** `incidentJql` è facoltativa; viene validata on-demand dalla UI via `axon-integrations` (token tecnico) prima del salvataggio e il save non è bloccante (nessuna dipendenza sincrona da Jira). Creazione e modifica di campi rilevanti per il release-context (`name`, `repositoryRef`) alterano `catalogRevision` e sono bloccate durante `HELD` → `409 CATALOG_CONTEXT_RESERVED`; una modifica che include solo `incidentJql` non altera la revisione e non è bloccata. `name` e `repositoryRef` sono univoci per macro-app → `409 CATALOG_NAME_CONFLICT`. Audit su ogni modifica (autore/timestamp), last-write-wins.
+`repositoryRef` è il riferimento opaco al progetto GitLab (per esempio `gruppo/progetto`), non un URL con credenziali. **Decisione raccolta:** `incidentJql` è facoltativa; il salvataggio non è bloccato (nessuna dipendenza sincrona da Jira), ma **la JQL è attiva solo dopo una validazione server-side riuscita, registrata con esito su `incidentJqlStatus`/`incidentJqlValidatedAt`** (decisione raccolta, allineata a D-02). La validazione è server-side via `axon-integrations` (token tecnico; stessa chiamata `validate-jql`, estesa con `componentId`; l'esito viene scritto su Catalog via M2M — §5.9). `incidentJqlStatus` ∈ `UNVALIDATED` | `VALID` | `INVALID`; qualunque modifica a `incidentJql` riporta lo stato a `UNVALIDATED` e disattiva la precedente validazione. Una JQL non `VALID` non viene usata per le ricerche incident; all'utente viene mostrato un errore comprensibile (esito `INVALID` o assente). Creazione e modifica di campi rilevanti per il release-context (`name`, `repositoryRef`) alterano `catalogRevision` e sono bloccate durante `HELD` → `409 CATALOG_CONTEXT_RESERVED`; una modifica che include solo `incidentJql` non altera la revisione e non è bloccata. `name` e `repositoryRef` sono univoci per macro-app → `409 CATALOG_NAME_CONFLICT`. Audit su ogni modifica (autore/timestamp), last-write-wins.
 
 #### Ambienti
 
@@ -895,6 +898,7 @@ Esempio completo (`CATALOG_REVISION_CONFLICT`):
 | `TARGET_ALREADY_PRESENT` | 409 | `retryable: false` |
 | `TARGET_NOT_PROMOTED` | 409 | `retryable: false` |
 | `MEMBERSHIP_OPERATION_STATE_CONFLICT` | 409 | `retryable: false` |
+| `INCIDENT_JQL_NOT_VALIDATED` | 409 | `retryable: false` |
 | `GITLAB_ACCOUNT_NOT_LINKED` | 409 | `retryable: false` |
 | `JIRA_NOT_CONFIGURED` | 409 | `retryable: false` |
 
@@ -927,20 +931,22 @@ Elenco ordinato per data di creazione decrescente (se disponibile) o per nome; a
 `POST /integrations/v1/jira/validate-jql` — JWT utente; chiamante `DEVELOPER` o `TEAM_LEADER` scoped alla macro-app (claim). Body:
 
 ```json
-{ "macroApplicationId": "<id>", "jql": "project = TUT AND component = ..." }
+{ "macroApplicationId": "<id>", "jql": "project = TUT AND component = ...", "componentId": "<optional-id-componente>" }
 ```
 
 Risposta sempre `200 OK` con esito di validazione:
 
 ```json
-{ "valid": true }
+{ "valid": true, "validationRecorded": true }
 ```
 
 ```json
-{ "valid": false, "errorCode": "JIRA_JQL_PARSE_ERROR", "detail": "<sanificato>" }
+{ "valid": false, "errorCode": "JIRA_JQL_PARSE_ERROR", "detail": "<sanificato>", "validationRecorded": true }
 ```
 
 La validazione usa il token tecnico read-only della macro-app (`jira_macro_application_config`, cifrato). Token tecnico non configurato → `409 JIRA_NOT_CONFIGURED` (codice stabile confermato, `retryable: false`). Jira irraggiungibile/timeout/errore upstream → `502`/`503`/`504`, **mai** `valid: false`. `errorCode` è stabile e non include il JQL in chiaro oltre quanto necessario; `detail` sanificato.
+
+Se `componentId` è presente, `axon-integrations` registra l'esito della validazione su `axon-catalog` richiamando l'endpoint interno `POST /internal/v1/components/{componentId}/jql-validation-result` (rete privata; client `axon-integrations` con scope minimo `write:jql-validation`; body `{ "status": "VALID"|"INVALID", "errorCode": "<optional>", "validatedAt": "<timestamp>" }`). `validationRecorded` vale `true` solo se l'aggiornamento M2M è riuscito; se fallisce, l'esito tecnico è comunque restituito ma la JQL **non** diventa attiva (fail-closed). Se `componentId` è assente, nessuna attivazione viene registrata (comodo per prove UI prima della creazione del componente). Un `PATCH` che modifica `incidentJql` riporta `incidentJqlStatus` a `UNVALIDATED` nel Catalog (§5.5).
 
 #### Notifiche in-app
 
@@ -962,7 +968,7 @@ La validazione usa il token tecnico read-only della macro-app (`jira_macro_appli
 
 **GitLab OAuth (gate T-16).** `POST /integrations/v1/gitlab/oauth/start` → `{ "authorizationUrl": "<url>", "state": "<opaque>" }` e conserva `state`/PKCE verifier lato server. `GET /integrations/v1/gitlab/oauth/callback?code=&state=` — redirect browser, risponde `302` verso una pagina esito in Angular (successo o errore), mai token nel browser/log; il servizio verifica `state`, scambia il code con PKCE e il client secret (solo backend), cifra e salva o aggiorna la credenziale utente, audit. Errori: `state` non valido/scaduto → `302` con esito errore (nessuna informazione sensibile).
 
-**Jira 3LO (gate T-08).** Flusso analogo: `POST /integrations/v1/jira/oauth/start` e `GET /integrations/v1/jira/oauth/callback`, stessa disciplina (PKCE/state, secret solo backend, token cifrati al subject, nessuna risposta con segreti). La ricerca incident foreground userà il token 3LO dell'utente; forma candidata: `GET /integrations/v1/jira/incidents?macroApplicationId=<id>&componentId=<id>` con items `{ issueKey, summary, status, updatedAt }`; **non esiste forma definitiva né autorizzazione a implementarla finché il gate non è superato** (o non è concordato esplicitamente il fallback API token personale).
+**Jira 3LO (gate T-08).** Flusso analogo: `POST /integrations/v1/jira/oauth/start` e `GET /integrations/v1/jira/oauth/callback`, stessa disciplina (PKCE/state, secret solo backend, token cifrati al subject, nessuna risposta con segreti). La ricerca incident foreground userà il token 3LO dell'utente; forma candidata: `GET /integrations/v1/jira/incidents?macroApplicationId=<id>&componentId=<id>` con items `{ issueKey, summary, status, updatedAt }`; **non esiste forma definitiva né autorizzazione a implementarla finché il gate non è superato** (o non è concordato esplicitamente il fallback API token personale). In ogni caso la ricerca usa la JQL del componente solo se `incidentJqlStatus == VALID`; altrimenti `409 INCIDENT_JQL_NOT_VALIDATED` (nuovo codice stabile proposto, `retryable: false`), mai "nessun incident".
 
 Gli endpoint gate-blocked non sono esposti in ambienti pre-gate se non nella misura necessaria alle prove autorizzate.
 
@@ -1015,7 +1021,7 @@ Queste regole valgono per le chiamate interattive UI→API e per le chiamate ser
 | `GET /releases/v1/{id}` (dettaglio), `manifest`, `comparison` | 5s | manuale | errore esplicito; nessun dato in cache spacciato per fresco |
 | `GET .../release-context`, liste catalog/membership, dettaglio macro-app/componenti/ambienti/RELEASE | 5s | manuale | errore esplicito; il form non parte senza contesto aggiornato |
 | `GET /integrations/v1/gitlab/tags` | 5s | manuale | errore esplicito; consente inserimento manuale marcato `manuale` (A-04), mai presentato come verifica live |
-| `POST /integrations/v1/jira/validate-jql` | 5s | manuale | mostra errore di validazione non disponibile; il salvataggio non è bloccato (chiamare `validate-jql` non è precondizione del save) |
+| `POST /integrations/v1/jira/validate-jql` | 5s | manuale | mostra errore di validazione non disponibile; il salvataggio non è bloccato, ma la JQL diventa attiva solo dopo validazione registrata (`incidentJqlStatus=VALID`, §5.5) |
 | `GET /integrations/v1/notifications`, `unread-count` | 5s | manuale | errore esplicito; badge non mostrato |
 | `PATCH /releases/v1/{id}` | 10s | manuale | form conserva lo stato; stesso body sicuro (sostituzione integrale) |
 | `POST /releases/v1` | 10s | **max 1 automatico** con la stessa `Idempotency-Key` su timeout/502/503/504; poi manuale | "creazione non confermata": nessun dato locale perso; stesso key ⇒ nessuna Release duplicata; `409 CATALOG_REVISION_CONFLICT` ⇒ ricarica il contesto |
@@ -1197,7 +1203,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 |---|---|---|---|
 | T-01 | Frontend/API routing | Host distinti, major per servizio, routing per prefisso con path preservato e CORS exact-origin su Ingress API condiviso raccolti | Verificare supporto/configurazione NGINX, metodi/header/max-age, origini dev/staging e CORS Keycloak; host/DNS/TLS da predisporre. |
 | T-02 | API | HTTP JSON REST; major per servizio, RFC 9457, mappatura HTTP comune, codici stabili (generic + dominio) e formato Problem Details fissati in §5.1/§5.8; endpoint interni solo su rete privata con client credentials/audience/TLS; scope `read:release-operations` e `read:catalog-ownership` (confermato) definiti; idempotency client-side adottata; timeout/retry delle chiamate M2M fissati in §5.10. | Definire scope/permessi di eventuali altri endpoint interni; fissare la durata minima di supporto/deprecazione delle major. |
-| T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
+| T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio; ownership dati per dominio e coerenza snapshot→reservation/fencing definiti (§3.4, §4.1, §5.3, §5.4). | Allineare il modello fisico (changeset Liquibase, vincoli DB e strategia di isolamento) con i DBA prima del primo deploy. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
 | T-06 | Token Jira | Decisione raccolta: `jira_macro_application_config` con valore cifrato AES-GCM applicativa, `keyVersion`, `expiresOn` obbligatoria; ricifratura con chiave corrente a ogni salvataggio; lifecycle registrazione/sostituzione/revoca (`DELETE`) in §5.9 e §6.4; nessun valore in risposte/log; membri Dev/Team Leader possono gestire il proprio config. | Confermare con i sistemisti custodia/rotazione della chiave nel Secret (accesso solo ad `axon-integrations`); rivedere i refresh token quando/ se il 3LO sarà adottato (gate T-08). |
