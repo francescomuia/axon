@@ -1,0 +1,71 @@
+# Sprint F1 — Repository, build, ambiente locale, immagini
+
+**Obiettivo:** avere il repository applicativo strutturato secondo la suddivisione approvata, una build riproducibile (backend + frontend), un ambiente di sviluppo locale completo (PostgreSQL + Keycloak dev-only) e quattro immagini costruibili in locale.
+
+**Durata proposta:** 2 settimane. **Design di riferimento:** §2 (stack e vincoli), §3.1–§3.2 (confini e routing per prefisso), §9 step 1.
+
+**In scope:** struttura repository, toolchain, build/test locali, compose di sviluppo, Dockerfile, quality gate locale, smoke locale.
+**Fuori scope:** persistenza/Liquibase (→ F2), OIDC (→ F3), deploy/CD (rinviati per vincolo §2), API di dominio (vertical slice successivi), CI remota con deploy (non autorizzata).
+
+---
+
+### F1-T01 — Luogo e struttura del repository applicativo
+- **Attività:** decidere se il codice vive in questo repository (con `services/` e `web/`) oppure in un repository applicativo dedicato; decidere monorepo vs multi-repo. In entrambi i casi la suddivisione dei moduli backend resta `axon-catalog`, `axon-release`, `axon-integrations` + `web/` Angular.
+- **Proposta:** repository applicativo dedicato, monorepo: `services/catalog`, `services/release`, `services/integrations`, `web/`. Questo repository resta sede di design e PoC.
+- **Criteri di accettazione:** decisione registrata come decisione raccolta nel registro (§10 del design) o in `docs/adr/0001-*.md`; confini dei tre servizi documentati (responsabilità candidata §3.1).
+- **Dipende da:** —. **Stima:** S.
+
+### F1-T02 — Scaffolding monorepo e build multi-modulo
+- **Attività:** creare la struttura scelta in F1-T01; Maven multi-modulo con wrapper commitato (`mvnw`, `.mvn/wrapper/`); moduli Quarkus `axon-catalog`, `axon-release`, `axon-integrations`; `web/` Angular; `.gitignore` (target/, node_modules/, dist/, `.env`); `README.md` di radice con quickstart; `.editorconfig`.
+- **Criteri di accettazione:** `git clone` pulito + `./mvnw verify` passa con i tre servizi compilanti e test di esempio verdi; Angular `npm ci && npm run build` passa; nessun file generato/artefatto versionato.
+- **Dipende da:** F1-T01. **Stima:** M.
+
+### F1-T03 — Baseline toolchain e versioni
+- **Attività:** fissare Java LTS (proposta: 21), Quarkus (verificare con sistemisti/PoC la versione di produzione; il 4.0.1 del PoC **non** è baseline), Node LTS (proposta: 22), Maven wrapper (ultima stabile). Registrare le versioni in un file di toolchain (`maven-enforcer-plugin` per Java/Maven, `engines` in `package.json`, prerequisito nel README).
+- **Criteri di accettazione:** versioni diverse dalle baseline fanno fallire la build con messaggio chiaro; le scelte sono annotate nel README come decisione raccolta.
+- **Dipende da:** —. **Stima:** S.
+
+### F1-T04 — Build e test locale documentato
+- **Attività:** documentare nel README i comandi di build/test/lint per ogni componente; script `scripts/verify.sh` che esegue `./mvnw verify` + build/lint frontend.
+- **Criteri di accettazione:** un secondo sviluppatore esegue la build da pulito seguendo solo il README; lint Angular e check Java passano.
+- **Dipende da:** F1-T02, F1-T03. **Stima:** S.
+
+### F1-T05 — Ambiente di sviluppo locale (compose)
+- **Attività:** `compose.yaml` per sviluppo locale: PostgreSQL (con database/schemi per servizio come da F2) e Keycloak in modalità dev-only; volumi locali; porte documentate; `.env.example` con placeholder (es. `AXON_DB_PASSWORD=changeme-local-only` con nota esplicita che è un valore di sviluppo non produttivo); `.env` reale ignorato da git.
+- **Vincolo:** credenziali di sviluppo chiaramente etichettate "dev-only, non usare altrove"; nessun segreto reale; le verifiche live restano nell'ambiente applicativo (§2).
+- **Criteri di accettazione:** `podman compose up` (o `docker compose up`) avvia PostgreSQL e Keycloak; i tre servizi si collegano a entrambi in configurazione locale; README spiega come avviare/fermare e come azzerare i dati locali.
+- **Dipende da:** F1-T02. **Stima:** M.
+
+### F1-T06 — Adapter simulati per sviluppo e test
+- **Attività:** predisporre gli adapter simulati (o il profilo `dev` che li attiva) per GitLab (tag/progetti), Jira (validazione JQL, ricerca, SMTP in invio) coerenti con i confini di §3.1 (integrazioni separate dal dominio, sostituibili); nessun adapter simulato deve effettuare chiamate di rete reali.
+- **Criteri di accettazione:** in profilo `dev` i servizi non richiedono Jira/GitLab/SMTP raggiungibili; i test usano adapter mock senza rete; il profilo `prod` fallisce in modo esplicito se i riferimenti esterni mancano (fail-fast, non fallback silenzioso).
+- **Dipende da:** F1-T02. **Stima:** M.
+
+### F1-T07 — Immagini container per i quattro artefatti
+- **Attività:** Dockerfile per ogni servizio Quarkus (proposta iniziale: modalità JVM con `ubi-minimal`/equivalente, utente non-root, health check via `curl` su endpoint di health; modalità native rimandata a decisione successiva con sistemisti); Dockerfile multi-stage per Angular → build statica servita da nginx (configurazione SPA fallback); tag immagine coerente col commit; `.dockerignore`.
+- **Criteri di accettazione:** `podman build` produce quattro immagini da sorgente pulito; i container si avviano e superano gli health check; nessun segreto in layer né in variabili `ENV` statiche nel Dockerfile; `.env.example` non viene copiato in immagine.
+- **Dipende da:** F1-T02, F1-T05. **Stima:** M.
+
+### F1-T08 — Smoke end-to-end locale
+- **Attività:** script `scripts/dev-smoke.sh`: avvio compose → avvio tre servizi + verifica `/q/health` (o path health scelto) → verifica web app raggiungibile su `http://localhost:4200` (Angular dev server) oppure dalla immagine nginx su porta documentata.
+- **Criteri di accettazione:** smoke verde su macchina pulita seguendo il README; output comprensibile con hint in caso di errore; nessuna chiamata a host esterni.
+- **Dipende da:** F1-T05, F1-T07. **Stima:** M.
+
+### F1-T09 — Quality gate locale (nessun deploy)
+- **Attività:** lint/format check (es. `google-java-format` o checkstyle; `eslint` per Angular) eseguibili via `./mvnw verify` e `npm run lint`; `git diff --check` nel flusso di review; documentare nel README che CI remota di sola verifica (build+test) è ammessa, **nessun deploy automatico** (vincolo §2: primo deploy manuale, CD rinviata).
+- **Criteri di accettazione:** le verifiche girano localmente con un comando; un README checklist "prima del push" è presente; nessuna automazione di deploy viene introdotta.
+- **Dipende da:** F1-T02, F1-T04. **Stima:** S.
+
+## Definition of Done dello sprint
+
+1. F1-T01 … F1-T09 completati e verificabili da un collega non coinvolto (handover pulito).
+2. `./mvnw verify` e build/lint Angular verdi da clone pulito.
+3. Quattro immagini costruibili e avviabili in locale con health check.
+4. Ambiente compose riproducibile con PostgreSQL + Keycloak dev-only.
+5. README di radice completo (quickstart, comandi, mappa dei servizi, confini §3.1, nessuna CD).
+
+## Rischi e note
+
+- Versione Quarkus/Java di produzione da confermare con i sistemisti: non usarla come decisione non verificata (F1-T03).
+- Monorepo: attenzione ai tempi di build; se Angular rallenta `./mvnw verify`, tenerlo separato dal ciclo backend (documentare).
+- Le credenziali di sviluppo in `.env.example` devono restare etichettate dev-only; qualsiasi valore reale in repo blocca il merge (vincolo §1).
