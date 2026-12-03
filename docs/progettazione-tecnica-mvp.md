@@ -416,6 +416,74 @@ La configurazione deve evitare policy duplicate o header `Access-Control-Allow-O
 
 **Casi di verifica:** origine Axon ammessa per richieste autorizzate; preflight `OPTIONS` senza token per una richiesta con `Authorization`; origine non ammessa senza header CORS permissivo; errori `401`/`409` leggibili dal browser; nessun endpoint interno raggiungibile dall'Ingress. Restano da concordare/verificare i metodi e header effettivamente necessari, `Access-Control-Max-Age`, origini per dev/staging e la compatibilità della policy con l'NGINX Ingress target.
 
+### 5.3 Contratti request/response: contesto Catalog e creazione Release (bozza)
+
+I path, DTO ed esempi sotto rendono operativi i contratti già discussi; sono proposte da rivedere prima dell'implementazione. Gli endpoint pubblici seguono la convenzione per-service `/catalog/v1` e `/releases/v1`; gli interni sono service-to-service su rete privata, fuori dall'Ingress.
+
+#### Lettura del release-context da Catalog
+
+`GET /catalog/v1/macro-applications/{macroApplicationId}/release-context` restituisce solo il contesto authoritative necessario alla creazione:
+
+```json
+{
+  "macroApplicationId": "<id>",
+  "catalogRevision": "<opaque-revision>",
+  "components": [
+    { "componentId": "<id>", "name": "<name>", "repositoryRef": "<project-ref>" }
+  ],
+  "environments": [
+    { "environmentId": "<id>", "name": "<name>" }
+  ]
+}
+```
+
+La `catalogRevision` è opaca e scoped alla macro-app; identifica i componenti e gli ambienti restituiti, non è un timestamp. Il Catalog la cambia quando cambia un elemento del release-context. I dettagli del contenuto esatto e la rappresentazione/algoritmo della revisione restano da definire.
+
+#### Reservation del Catalog
+
+`POST /internal/v1/macro-applications/{macroApplicationId}/release-reservations` — client M2M `axon-release` verso l'audience del Catalog. Request candidata:
+
+```json
+{
+  "operationId": "<stable-idempotency-key>",
+  "expectedRevision": "<catalogRevision-from-form>"
+}
+```
+
+Il Catalog confronta la revisione e acquisisce il fencing nella stessa unità atomica rispetto alle modifiche del contesto. Se è aggiornata, crea una reservation `HELD` e restituisce `201` con `reservationId`, `operationId`, `catalogRevision` e il release-context authoritative bloccato. Ripetere la stessa richiesta/operationId restituisce la stessa reservation; riusare l'ID con revisione o contenuto diverso restituisce `409 IDEMPOTENCY_KEY_REUSED`. Più reservation sulla stessa revisione sono ammesse. Se la revisione non coincide, `409 CATALOG_REVISION_CONFLICT` con la revisione corrente; non viene creata reservation.
+
+Una mutation Catalog che cambierebbe il release-context mentre esiste almeno una reservation `HELD` viene rifiutata con `409 CATALOG_CONTEXT_RESERVED` e `retryable: true`; non viene accodata. Il contesto si sblocca solo quando tutte le reservation della macro-app sono `COMPLETED` o `CANCELLED`.
+
+#### Creazione Release
+
+`POST /releases/v1` — Angular invia una chiave stabile per i retry della stessa operazione e i dati selezionati:
+
+```json
+{
+  "macroApplicationId": "<id>",
+  "catalogRevision": "<revision-loaded-by-ui>",
+  "semVer": "<major.minor.patch>",
+  "baseReleaseId": null,
+  "targetEnvironmentId": "<id>",
+  "notes": "<optional>",
+  "snapshot": [
+    { "componentId": "<id>", "tag": "<tag>", "tagSource": "gitlab" }
+  ]
+}
+```
+
+La chiave può essere l'header `Idempotency-Key`, riusato dal client dopo timeout; il nome/header e chi la genera sono da confermare. `createdBy`, timestamp di audit (`capturedAt`) e autore della cattura (`capturedBy`) sono derivati lato server dall'identità autenticata e dall'orologio server, non accettati come autorevoli dal browser. `tagSource` registra per ogni item `gitlab` o `manuale`; `axon-release` ne valida l'enum, mentre la verifica server-side che un tag dichiarato `gitlab` provenga da una lettura live va definita col contratto Integrations. Lo snapshot deve includere tutti i componenti del contesto riservato; `axon-release` salva snapshot completo, `catalogRevision` e `reservationId` nella stessa transazione. `ReleaseCreated` in outbox viene aggiunto soltanto se in futuro è approvato un consumer MVP.
+
+Successo: `201 Created`, `Location: /releases/v1/{releaseId}` e DTO con `releaseId`, macro-app, SemVer, base/target, stato `PIANIFICATO`, `catalogRevision`, tempi di audit e snapshot con provenienza per item. Il `201` segue il commit locale: se la finalizzazione reservation non è ancora riuscita, la Release resta creata, il Catalog resta fenced e il reconciler completa il lavoro; non restituire un errore di creazione per un commit già riuscito. Una ripetizione con la stessa chiave e lo stesso body restituisce lo stesso risultato senza duplicare la Release; stessa chiave con body diverso → `409 IDEMPOTENCY_KEY_REUSED`.
+
+#### Finalizzazione e riconciliazione reservation
+
+Dopo il commit Release, `axon-release` chiama `POST /internal/v1/release-reservations/{reservationId}/complete` con `operationId`; in caso di fallimento definitivo prima del commit chiama `/cancel`. Entrambi sono idempotenti e verificano la corrispondenza reservation/operation. Risposta candidata `204 No Content`; una transizione terminale incompatibile → `409 RESERVATION_STATE_CONFLICT`.
+
+`axon-catalog` interroga `GET /internal/v1/release-operations/{operationId}` su `axon-release`. `200` restituisce stato durevole `PREPARING`, `COMMITTED` (con `releaseId` e `reservationId`) o `ABORTED`; un `404` mentre Catalog possiede una reservation è anomalo e non autorizza lo sblocco. Commit confermato completa la reservation, abort confermato la cancella; stato in corso/timeout mantiene il lock, ritenta e genera allarme oltre la soglia concordata.
+
+Gli errori usano RFC 9457 (`application/problem+json`) e i codici Axon stabili. Oltre ai conflitti sopra, si prevedono `422 SNAPSHOT_INVALID` senza salvataggio e `503`/`504` se Catalog è indisponibile prima della reservation; non deve restare una Release parziale. Restano da approvare DTO definitivi, header idempotency, codici e dettagli Problem Details, contenuto completo del release-context, transizioni endpoint e semantica della risposta se il commit Release è riuscito ma la finalizzazione reservation è ancora in retry.
+
 ## 6. Flussi di integrazione
 
 ### 6.1 Autenticazione Axon
