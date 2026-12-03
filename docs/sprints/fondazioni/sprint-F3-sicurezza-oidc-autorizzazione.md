@@ -31,7 +31,7 @@
 
 ### F3-T05 — Autorizzazione server-side e modulo comune
 - **Attività:** creare `axon-common` (libreria di build condivisa, non servizio): filtro/annotation per ruoli (es. JAX-RS `@RolesAllowed` con mapper F3-T04), catturatore di `SecurityException` → Problem Details; config di default `deny all` in assenza di annotazioni esplicite; ogni servizio dichiara la propria policy sugli endpoint.
-- **Decisione raccolta (1 dicembre 2026):** modulo comune `axon-common` come unica fonte per sicurezza/Problem Details (evita drift tra i tre servizi). Con i quattro repository dedicati, `axon-common` è un repository libreria consumato come dipendenza versionata; **decisione residua:** meccanismo di pubblicazione/consumo (proposta: GitHub Packages Maven).
+- **Decisione raccolta (1 dicembre 2026):** modulo comune `axon-common` come unica fonte per sicurezza/Problem Details (evita drift tra i tre servizi). Con i quattro repository dedicati, `axon-common` è un repository libreria pubblicato su GitHub Packages Maven e consumato come dipendenza versionata (decisione raccolta 1 dicembre 2026).
 - **Criteri di accettazione:** endpoint di prova protetto per ogni ruolo; 401 senza token, 403 con ruolo insufficiente, 200/2xx con ruolo corretto per i tre ruoli; nessuna autorizzazione "solo frontend" (il guard Angular è UX, non sicurezza).
 - **Dipende da:** F3-T04. **Stima:** L.
 

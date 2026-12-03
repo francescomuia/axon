@@ -12,7 +12,7 @@
 ### F1-T01 — Struttura dei repository applicativi
 - **Attività:** applicare la decisione raccolta (1 dicembre 2026): creare quattro repository dedicati (`axon-catalog`, `axon-release`, `axon-integrations`, `axon-web`), collegati come **git submodule** al repository ombrello `francescomuia/axon` (stesso pattern di `axon-poc`). Questo repository resta sede di design, sprint e orchestrazione locale.
 - **Confini:** responsabilità di servizio come da §3.1 del design; nessun servizio accede ai dati di un altro; comunicazione solo via API (sincrona) o eventi (asincrona) secondo §3.
-- **Decisione residua:** meccanismo di pubblicazione di `axon-common` (proposta: GitHub Packages Maven); da fissare qui, impatta F1-T02.
+- **Decisione raccolta (1 dicembre 2026):** `axon-common` pubblicato su GitHub Packages Maven e consumato come dipendenza versionata (vedi F3-T05); configurare `~/.m2/settings.xml` con `read:packages` per lo sviluppo locale, mai nei repository.
 - **Criteri di accettazione:** repository creati con permessi coerenti (push limitato al team); decisione registrata nel registro (§10, T-22); confini e mappa dei quattro repository documentati nel README di radice.
 - **Dipende da:** —. **Stima:** S.
 
