@@ -626,7 +626,7 @@ Il manifest non viene persistito: è derivato dalla Release al momento della let
 
 #### Confronto con base esplicita
 
-`GET /releases/v1/{releaseId}/comparison?baseReleaseId={baseReleaseId}` — confronto calcolato on-read, mai persistito. `baseReleaseId` è facoltativo: se assente usa la base salvata della Release; se la Release non ha base e nessun parametro è fornito → `409 COMPARISON_NO_BASE` (codice stabile confermato, `retryable: false`); se fornito deve riferirsi a una Release esistente della stessa macro-app, altrimenti `404` (inesistente) o `422 BASE_RELEASE_INVALID` (macro-app diversa; stesso codice proposto per la validazione della base in creazione/modifica). Il confronto usa la base esplicita/salvata, non la più recente per SemVer o data.
+`GET /releases/v1/{releaseId}/comparison?baseReleaseId={baseReleaseId}` — confronto calcolato on-read, mai persistito. `baseReleaseId` è facoltativo: se assente usa la base salvata della Release; se la Release non ha base e nessun parametro è fornito → `409 COMPARISON_NO_BASE` (codice stabile confermato, `retryable: false`); se fornito deve riferirsi a una Release esistente della stessa macro-app, altrimenti `404` (inesistente) o `422 BASE_RELEASE_INVALID` (macro-app diversa; codice stabile confermato, condiviso con creazione/modifica). Il confronto usa la base esplicita/salvata, non la più recente per SemVer o data.
 
 ```json
 {
