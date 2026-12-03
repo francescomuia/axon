@@ -172,6 +172,30 @@ Le rotte e i DTO seguenti sono esempi da concordare, non API approvate.
 
 **Decisioni raccolte sulla reservation incerta:** mantenerla attiva finché `axon-release` conferma il commit o l'annullamento, oppure una riconciliazione ne verifica lo stato terminale; non sbloccarla per il solo trascorrere di un timeout. Durante l'attesa si bloccano solo le modifiche al contesto release della macro-app interessata, e si genera un allarme se il blocco si prolunga. Soglia allarme, servizio responsabile della riconciliazione, endpoint/status query e procedura di intervento restano da definire. **Direzione concordata:** mantenere il requisito rigoroso `409` fino al commit e adottare reservation/fencing; il semplice controllo ottimistico non è sufficiente. Rotte, stati e protocollo completo vanno definiti prima dell'implementazione. Passare a una validazione finale senza reservation indebolirebbe il requisito e richiederebbe una nuova decisione.
 
+##### Protocollo di riconciliazione reservation (proposta)
+
+**Identificativo e stato durevole:** ogni tentativo logico ha un `operationId`/idempotency key stabile, persistito da `axon-release` nello stato `PREPARING` prima di chiedere la reservation. La UI deve riusare la stessa chiave nei retry della stessa creazione; se la chiave la genera il client o `axon-release` resta dettaglio API da concordare. Il Catalog riceve lo stesso ID insieme a `expectedRevision`; una ripetizione identica restituisce la stessa reservation, mentre riusare l'ID con parametri diversi è un conflitto. L'ID reservation viene salvato da `axon-release` prima del commit finale.
+
+| Stato dell'operazione in `axon-release` | Significato esposto al Catalog |
+|---|---|
+| `PREPARING` | La creazione è avviata ma non è ancora in uno stato terminale; può essere ripresa o annullata in modo durevole. |
+| `COMMITTED` | Release e snapshot sono stati committati nella stessa transazione; il record include `operationId` e `reservationId`. |
+| `ABORTED` | La creazione è definitivamente fallita e nessuna Release è stata committata per quell'operazione. |
+
+La reservation in `axon-catalog` segue `HELD` → `COMPLETED` oppure `CANCELLED`. `HELD` fissa la revisione e impedisce modifiche ai soli dati inclusi nel release-context per quella macro-app. Completamento e cancellazione sono idempotenti.
+
+**Flusso proposto:**
+
+1. `axon-release` persiste `PREPARING`, poi chiede la reservation al Catalog con `operationId` e `expectedRevision`.
+2. Il Catalog confronta la revisione e crea `HELD` atomicamente. Se non coincide, risponde `409 CATALOG_REVISION_CONFLICT` e non crea reservation; `axon-release` rende terminale l'operazione senza salvare una Release.
+3. Con reservation valida, `axon-release` valida lo snapshot e committa Release + snapshot + stato `COMMITTED` nella stessa transazione.
+4. Dopo il commit, `axon-release` chiede al Catalog di completare la reservation. Se il commit è definitivamente fallito, registra `ABORTED` in modo durevole e chiede di cancellarla. Se l'esito del commit è incerto, verifica lo stato sul DB autorevole: non registra `ABORTED` e non chiede lo sblocco finché non può dimostrare che nessuna Release è stata committata; in caso di DB indisponibile l'operazione resta non terminale e la reservation resta `HELD`.
+5. **Riconciliatore proposto: Catalog-owned**, perché il Catalog possiede la reservation e controlla i write concorrenti. Interroga un endpoint service-to-service di `axon-release`, per esempio `GET /internal/v1/release-operations/{operationId}`: `COMMITTED` → completa; `ABORTED` → cancella; `PREPARING`, timeout o servizio non disponibile → mantiene `HELD`, ritenta e allarma oltre la soglia. `404`/stato incoerente → mantiene `HELD` e allarma; non equivale a prova di annullamento.
+
+La query di stato legge lo stato durevole autorevole dell'operazione, non una cache. Se la risposta del `POST /releases` si perde dopo il commit, il retry con lo stesso `operationId` restituisce la stessa Release, senza duplicarla. I servizi usano credenziali M2M distinte, audience del destinatario e TLS; nessun bearer utente viene inoltrato.
+
+**Da confermare prima dell'implementazione:** ownership del riconciliatore Catalog, nomi e codici API, transizioni terminali e retry, comportamento dei comandi catalogo durante `HELD` (proposta: `409` retryable), gestione di più reservation concorrenti per la stessa macro-app, soglia/allarme e recovery delle operazioni `PREPARING` rimaste orfane. Non applicare una scadenza automatica mentre l'esito è incerto.
+
 **Letture integrazioni sincrone:** Angular richiede i tag live a `axon-integrations` mentre l'utente seleziona i componenti; la validazione JQL e la ricerca incident foreground restituiscono risposta immediata da Jira. Errori/timeout devono essere espliciti e non equivalere a liste vuote. Solo per tag GitLab è consentito il fallback manuale già approvato; le query Jira non hanno un fallback manuale di risultati.
 
 #### Membership e ruoli scoped
