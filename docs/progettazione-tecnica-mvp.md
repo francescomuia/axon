@@ -102,7 +102,7 @@ Qualunque opzione richiede contratti versionati, `eventId`, correlazione, retry 
 | **Ibrida** — sincrono per query/risposte interattive, eventi per modifiche e processi durevoli | Leggere componenti/ambienti; inviare richiesta per tag live o validazione JQL; propagare cambi catalogo, promozioni e reminder con eventi. | UI più immediata e minore gestione di workflow pendenti; i servizi devono essere raggiungibili per le query e occorrono API interne protette. |
 | **Tutto asincrono tra servizi** | Richieste tag/JQL e creazione Release avviate come comandi/eventi con esito correlato. | Maggiore disaccoppiamento e tolleranza alle indisponibilità temporanee, ma UI deve mostrare `in attesa`/esito; richiede correlazione, timeout di business, retry e workflow/saga. La Release non può diventare `PIANIFICATO` finché lo snapshot completo non è pronto. |
 
-**Decisione raccolta:** adottare il modello ibrido. Le query/validazioni interattive rispondono sincronicamente; modifiche durevoli, propagazione tra servizi e processi background usano eventi asincroni. In creazione Release, `axon-release` interroga sincronicamente il catalogo authoritative e non persiste una Release se il catalogo è indisponibile. La variante completamente asincrona non è selezionata. Restano da mappare timeout/retry e gli altri flussi sincroni, distinguendo errore esterno da risultato vuoto.
+**Decisione raccolta:** adottare il modello ibrido. Le query/validazioni interattive rispondono sincronicamente; modifiche durevoli, propagazione tra servizi e processi background usano eventi asincroni. In creazione Release, `axon-release` interroga sincronicamente il catalogo authoritative e non persiste una Release se il catalogo è indisponibile. La variante completamente asincrona non è selezionata. Timeout, retry e comportamento di errore per ogni flusso sincrono sono fissati in §5.10; la distinzione errore esterno/risultato vuoto è mantenuta ovunque.
 
 ### 3.4 Flussi end-to-end — proposta da rivedere
 
@@ -244,7 +244,7 @@ sequenceDiagram
 
 Anche senza un consumer MVP, al completamento confermato in Keycloak viene scritto il record `MembershipChanged` nell'outbox, atomicamente con il completamento locale. Il dispatcher broker resta disattivato finché un consumer e un caso d'uso MVP non sono identificati. I record non pubblicati si conservano; retention, ownership e modalità di replay/backfill vanno definite prima di attivare il dispatcher, evitando accumuli indefiniti o cancellazioni silenziose.
 
-**Decisioni raccolte per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key e applicare o verificare lo stato in Keycloak. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. I retry usano backoff esponenziale con limite configurato; esaurito il limite l'operazione resta pending e viene segnalata agli `AXON_ADMIN` per verifica e nuovo tentativo esplicito. Numeri/intervalli e dettagli dello stato esposto alla UI restano da definire; i contratti HTTP (PUT/DELETE async, DTO operazione, polling, retry esplicito) sono proposti in §5.7. **Decisione successiva:** il workflow durevole locale e il record outbox `MembershipChanged` restano anche senza un consumer broker; il dispatcher non pubblica finché un consumer e un caso d'uso MVP non siano identificati. Retention, ownership e replay del backlog vanno concordati prima di attivare il dispatcher.
+**Decisioni raccolte per il fallimento parziale:** persistere l'operazione membership come pending con stato desiderato/idempotency key e applicare o verificare lo stato in Keycloak. Un reconciler riprende e ritenta idempotentemente i pending; non si compensa automaticamente modificando Keycloak al valore precedente. I retry usano backoff esponenziale con limite configurato; esaurito il limite l'operazione resta pending e viene segnalata agli `AXON_ADMIN` per verifica e nuovo tentativo esplicito. Numeri/intervalli del backoff membership restano da fissare in implementazione; la UI esperisce lo stato con il polling descritto in §5.7 e le regole di §5.10; i contratti HTTP (PUT/DELETE async, DTO operazione, polling, retry esplicito) sono in §5.7. **Decisione successiva:** il workflow durevole locale e il record outbox `MembershipChanged` restano anche senza un consumer broker; il dispatcher non pubblica finché un consumer e un caso d'uso MVP non siano identificati. Retention, ownership e replay del backlog vanno concordati prima di attivare il dispatcher.
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo; la direzione concordata è un access token breve con target 5–10 minuti. Durata esatta e rinnovo sono dettagli da confermare con i sistemisti.
 
@@ -936,6 +936,60 @@ La validazione usa il token tecnico read-only della macro-app (`jira_macro_appli
 
 Gli endpoint gate-blocked non sono esposti in ambienti pre-gate se non nella misura necessaria alle prove autorizzate.
 
+### 5.10 Timeout, retry e comportamento di errore nelle chiamate sincrone (decisioni raccolte)
+
+Queste regole valgono per le chiamate interattive UI→API e per le chiamate server-to-server. **Regole comuni:**
+
+- Nessun retry server-side automatico per chiamate interattive; i retry restano responsabilità dell'utente (azioni esplicitamente ripetibili) o dei reconciler durevoli (reservation, membership pending), che applicano idempotenza su `operationId`.
+- Ogni scrittura è sicura da riprovare con gli stessi parametri: idempotency key client-side (creazione Release), unicità (promozioni, nomi, SemVer, target), transizioni terminali idempotenti (`complete`) o last-write-wins con body completo (PATCH, `PUT`/`DELETE` membership a stato desiderato).
+- Gli errori di dipendenza (`502`/`503`/`504`) restano sempre distinti da validazione ordinaria (`422`/`409`) e da "risultato vuoto"; codici e formato in §5.8.
+- `429`: UI e chiamanti rispettano `Retry-After`; niente raffica di retry.
+- I timeout sono valori di default configurabili (build/deployment), non costanti nel codice; da validare nei test di integrazione (§8.1).
+- Nella creazione Release, se l'esito resta incerto la fonte autoritativa è lo stato durevole dell'operazione (`release-operations`), non la risposta HTTP persa.
+
+#### UI → API pubblica
+
+| Chiamata | Timeout browser | Retry della UI | Su timeout/5xx |
+|---|---|---|---|
+| `GET /releases/v1/{id}` (dettaglio), `manifest`, `comparison` | 5s | manuale | errore esplicito; nessun dato in cache spacciato per fresco |
+| `GET .../release-context`, liste catalog/membership, dettaglio macro-app/componenti/ambienti/RELEASE | 5s | manuale | errore esplicito; il form non parte senza contesto aggiornato |
+| `GET /integrations/v1/gitlab/tags` | 5s | manuale | errore esplicito; consente inserimento manuale marcato `manuale` (A-04), mai presentato come verifica live |
+| `POST /integrations/v1/jira/validate-jql` | 5s | manuale | mostra errore di validazione non disponibile; il salvataggio non è bloccato (chiamare `validate-jql` non è precondizione del save) |
+| `GET /integrations/v1/notifications`, `unread-count` | 5s | manuale | errore esplicito; badge non mostrato |
+| `PATCH /releases/v1/{id}` | 10s | manuale | form conserva lo stato; stesso body sicuro (sostituzione integrale) |
+| `POST /releases/v1` | 10s | **max 1 automatico** con la stessa `Idempotency-Key` su timeout/502/503/504; poi manuale | "creazione non confermata": nessun dato locale perso; stesso key ⇒ nessuna Release duplicata; `409 CATALOG_REVISION_CONFLICT` ⇒ ricarica il contesto |
+| `POST .../promotions`, `.../targets`, `.../complete` | 10s | manuale | retry sicuro (idempotente); la UI traduce `PROMOTION_ALREADY_EXISTS`/200 idempotente in conferma |
+| CRUD catalog (`macro-applications`, `components`, `environments`) | 10s | manuale | last-write-wins; `409 CATALOG_CONTEXT_RESERVED` ⇒ "catalogo in uso per una creazione Release, riprova tra poco" |
+| `PUT`/`DELETE .../members/{userId}` | 10s | niente retry alla cieca | la UI mostra "in elaborazione" e fa polling su `GET /catalog/v1/membership-operations/{operationId}`/`?state=PENDING` (§5.7) |
+
+#### Server-to-server (M2M)
+
+| Chiamata | Timeout | Retry | Esito incerto |
+|---|---|---|---|
+| Release → Catalog `POST /internal/v1/release-reservations` | 5s | nessuno automatico | nessuna Release salvata; operazione resta `PREPARING`; se la reservation è stata creata, il reconciler la gestisce |
+| Release → Catalog `POST .../complete` / `.../cancel` | 5s | nessuno automatico | reservation `HELD`; riconciliazione con retry del riconciliatore già fissato (backoff 5s→30s→2min, poi 5min indefinito); allarme 15min, escalation 1h |
+| Catalog → Release `GET /internal/v1/release-operations/{operationId}` (riconciliatore) | 5s | backoff del riconciliatore sopra | `HELD` mantenuta; allarme oltre soglia |
+| Integrations → Catalog `GET /internal/v1/components/by-repository-ref` | 2s | nessuno | errore chiuso: `502`/`503` alla UI, mai trattato come non-membro o come insieme vuoto |
+| Acquisizione token client-credentials (qualsiasi M2M) | 5s | nessun retry in cascata | token endpoint non raggiungibile ⇒ `502`/`503` al chiamante; i token vengono ri-usati fino a scadenza |
+
+#### Upstream (Integrations → GitLab/Jira)
+
+| Chiamata | Timeout | Retry | Esito incerto |
+|---|---|---|---|
+| GitLab: lettura tag | 5s (per chiamata) | nessuno server-side | `502`/`503`/`504`; UI → inserimento manuale marcato |
+| Jira: validazione JQL (token tecnico) | 5s | nessuno server-side | `502`/`503`/`504`, mai `valid: false` |
+| Jira: ricerca incident foreground (3LO) | n/d | n/d | subordinato al gate T-08; la chiamata avrà la stessa disciplina (errore esplicito, mai "nessun incident") |
+| Reminder background (Jira token scadenza, SMTP) | n/d | retry limitati idempotenti | fuori ambito sincrono (§6.4) |
+
+#### Comportamento UI per classi di errore
+
+- `400`/`422`: messaggio di validazione per campo (`invalidParams`), nessun retry automatico.
+- `401`: refresh OIDC trasparente; se persistente → login; `403`: "non autorizzato per questa macro-app", nessun retry.
+- `404`: risorsa assente o non visibile; nessun retry.
+- `409`: conflitto — comportamento per `code` (ricarica contesto per `CATALOG_REVISION_CONFLICT`; messaggio "riprova tra poco" per `CATALOG_CONTEXT_RESERVED`; conferma per push idempotenti come `PROMOTION_ALREADY_EXISTS`).
+- `429`: attesa per `Retry-After`, poi al massimo un tentativo manuale.
+- `5xx`/timeout: "servizio non disponibile", retry manuale sicuro; mai spacciato per lista/esito vuoto.
+
 ## 6. Flussi di integrazione
 
 ### 6.1 Autenticazione Axon
@@ -1056,17 +1110,17 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
 |---|---|---|---|
 | T-01 | Frontend/API routing | Host distinti, major per servizio, routing per prefisso con path preservato e CORS exact-origin su Ingress API condiviso raccolti | Verificare supporto/configurazione NGINX, metodi/header/max-age, origini dev/staging e CORS Keycloak; host/DNS/TLS da predisporre. |
-| T-02 | API | HTTP JSON REST; major per servizio, RFC 9457, mappatura HTTP comune, codici stabili (generic + dominio) e formato Problem Details fissati in §5.1/§5.8; endpoint interni solo su rete privata con client credentials/audience/TLS; scope `read:release-operations` definito; idempotency client-side adottata. | Definire scope/permessi degli altri endpoint interni e timeout/retry idempotenti per le chiamate service-to-service; fissare la durata minima di supporto/deprecazione delle major. |
+| T-02 | API | HTTP JSON REST; major per servizio, RFC 9457, mappatura HTTP comune, codici stabili (generic + dominio) e formato Problem Details fissati in §5.1/§5.8; endpoint interni solo su rete privata con client credentials/audience/TLS; scope `read:release-operations` e `read:catalog-ownership` (confermato) definiti; idempotency client-side adottata; timeout/retry delle chiamate M2M fissati in §5.10. | Definire scope/permessi di eventuali altri endpoint interni; fissare la durata minima di supporto/deprecazione delle major. |
 | T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
 | T-05 | Tag snapshot | Fonte, timestamp e autore registrati per ogni componente/tag | Decisione raccolta: granularità per item confermata. |
 | T-06 | Token Jira | Token tecnici e refresh token cifrati lato applicazione in PostgreSQL; chiave via Kubernetes Secret | Confermare lifecycle/rotazione dopo la verifica Jira 3LO; scelta del formato/schema e versionamento chiavi in progettazione. |
 | T-07 | Reminder | Tabella consegne idempotenti e retry limitati | Confermare semantica di retry e coordinamento quando si introducono più repliche. |
 | T-08 | Jira 3LO | Analisi chiusa su richiesta utente, ma verifica 3LO non eseguita: callback HTTPS di test non predisposto | Prima di implementare il foreground, riaprire e superare i test 3LO (callback, PKCE/state, permessi issue, refresh/revoca e assenza token in browser/log) oppure concordare esplicitamente il fallback API token per l'MVP. |
-| T-09 | Errori integrazioni | Distinguere errore/indisponibilità da risultato vuoto; retry selettivi | Confermare comportamento UI e criteri di retry per ogni integrazione. |
+| T-09 | Errori integrazioni | Decisione raccolta: errore/indisponibilità sempre distinti da esito vuoto (§5.8); comportamento UI e criteri di retry per ogni integrazione fissati in §5.10; retry solo dove idempotente. | Verificare i criteri di retry delle integrazioni non coperte dai contratti (per esempio SMTP in invio, adapter GitLab rate-limit) in fase di integrazione. |
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
 | T-11 | Trasporto eventi | Asincrono; outbox/inbox, at-least-once. RabbitMQ primo candidato, Artemis alternativa. Quarkus 4.0.1 scelto solo per PoC locale; non è baseline di produzione. Guida: [`docs/poc-broker-locale-quarkus-4.md`](poc-broker-locale-quarkus-4.md). | Eseguire il harness usa-e-getta sulla workstation con Java, Maven Wrapper e Docker/Podman compatibile. PoC locale non chiude HA/persistenza Kubernetes, TLS/secret management o runbook, da validare con sistemisti. |
-| T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
+| T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni; timeout/retry (5s letture/10s scritture; upstream 5s; by-repository-ref 2s; nessun retry server-side automatico; 1 retry UI automatico solo sulla creazione Release) e comportamento UI per ogni errore fissati in §5.10. | Validare i valori di timeout nei test di integrazione (ambiente reale/cluster) e in fase di collaudo. |
 | T-13 | Contratto sincrono Catalog → Release | Decisioni raccolte: revisione letta dal form verificata dal Catalog; reservation/fencing rigorosa, `axon-catalog` riconciliatore, niente sblocco automatico su timeout, più reservation concorrenti ammesse, modifiche al contesto durante `HELD` rifiutate con `409` retryable; idempotency key generata dal client (Angular) e riusata nei retry; `201` dopo il commit locale con riconciliazione asincrona; DTO minimale, `reservationId` non esposto, `catalogRevision` stringa opaca; codici `CATALOG_REVISION_CONFLICT`, `CATALOG_CONTEXT_RESERVED`, `IDEMPOTENCY_KEY_REUSED`, `RESERVATION_STATE_CONFLICT`, `SNAPSHOT_INVALID`; complete/cancel distinti idempotenti; estensioni Problem Details `code`/`correlationId`/`retryable`/`currentRevision`/`invalidParams`; `release-operations` solo per `axon-catalog` con scope `read:release-operations`; retry riconciliatore backoff crescente poi ogni 5 min indefinito; allarme a 15 min ed escalation a 1h; janitor conservativo per `PREPARING` orfane (24h + verifica assenza reservation); reservation e mutation serializzate nella stessa transazione DB; contratti HTTP completi in §5.3–§5.8. | Fissare i dettagli fisici (algoritmo/collisione hash di `catalogRevision`, lock/isolamento, canale allarme/escalation, soglia janitor) col DBA/sistemisti. |
 | T-14 | Destinatari reminder | Lettura membri via Admin API, senza copia locale; retry limitati alla finestra e nessun invio parziale; email solo se presente e verificata, altrimenti in-app e audit mancato invio | Testare che indirizzi mancanti/non verificati non ricevano email e che il mancato invio sia auditato; verificare l'escalation dopo la finestra. |
 | T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
