@@ -400,6 +400,22 @@ La convenzione di path candidata è `/internal/v1/...` sul servizio destinatario
 
 Le chiamate con effetti devono avere timeout esplicito e retry solo se idempotenti; per le POST ritentabili usare una chiave di idempotenza stabile. Scope esatti, timeout, policy di retry e DTO delle richieste restano da approvare.
 
+### 5.2 Routing Ingress e CORS/preflight — proposta
+
+**Routing proposto:** mantenere tre host distinti: `axon.fmuiapps.com` per Angular, `api.axon.fmuiapps.com` per le API pubbliche e `auth.axon.fmuiapps.com` per Keycloak. Sul solo host API, l'Ingress NGINX instrada per prefisso: `/catalog/v1/...` → `axon-catalog`, `/releases/v1/...` → `axon-release`, `/integrations/v1/...` → `axon-integrations`. Proposta iniziale: preservare il path completo verso il servizio, senza rewrite; l'API interna usa gli stessi path documentati. Endpoint di health e path `/internal/...` non vengono esposti dall'Ingress pubblico. Gli endpoint interni restano su DNS/rete privata.
+
+**CORS proposto per il browser:** dato che Angular e API hanno origini diverse, consentire l'origine esatta `https://axon.fmuiapps.com`, non wildcard e non reflection di origini arbitrarie; `Vary: Origin`. Le origini di sviluppo locale o staging vanno ammesse solo nella configurazione del rispettivo ambiente, mai implicitamente in produzione. CORS non è autenticazione: ogni API continua a validare OIDC e autorizzazione.
+
+- Consentire preflight `OPTIONS` senza bearer token, limitatamente ai path API e all'origine ammessa; rispondere senza eseguire logica di business (per esempio `204`).
+- Consentire solo i metodi realmente usati (candidati `GET`, `POST`, `PATCH`, `DELETE`, `OPTIONS`) e gli header richiesti, tra cui `Authorization` e `Content-Type`; aggiungere `Idempotency-Key`/`If-Match` solo se adottati dai contratti.
+- L'Angular invia il bearer esplicitamente nell'header `Authorization`; non si usano cookie di sessione per le API. Non abilitare `Access-Control-Allow-Credentials` salvo una futura decisione su cookie.
+- Esporre al browser solo gli header di risposta necessari (candidati `ETag`, `Location`, `Retry-After`); CORS va applicato anche alle risposte `4xx`/`5xx`, così il client può leggere Problem Details.
+- Le chiamate service-to-service non usano CORS. CORS OIDC per `auth.axon.fmuiapps.com` è configurazione Keycloak separata.
+
+Per evitare policy duplicate o header `Access-Control-Allow-Origin` multipli, la proposta è applicare CORS in un solo punto condiviso: un Ingress API con le tre route e policy comune, oppure un componente gateway. Se la policy viene applicata nei singoli servizi Quarkus, va garantita configurazione identica e non aggiunta anche all'Ingress. Supporto e modalità effettiva vanno verificati con i sistemisti per l'NGINX Ingress target.
+
+**Casi di verifica:** origine Axon ammessa per richieste autorizzate; preflight `OPTIONS` senza token per una richiesta con `Authorization`; origine non ammessa senza header CORS permissivo; errori `401`/`409` leggibili dal browser; nessun endpoint interno raggiungibile dall'Ingress. Metodi/header effettivi, `Access-Control-Max-Age`, rewrite/preservazione path e punto unico di applicazione CORS restano da concordare.
+
 ## 6. Flussi di integrazione
 
 ### 6.1 Autenticazione Axon
@@ -519,7 +535,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 
 | ID | Tema | Proposta contenuta in questa bozza | Decisione richiesta |
 |---|---|---|---|
-| T-01 | Frontend/API routing | Host distinti confermati; major version per servizio (`/catalog/v1`, `/releases/v1`, `/integrations/v1`) raccolta | Confermare CORS, preflight e routing Ingress; host/DNS/TLS sono da predisporre. |
+| T-01 | Frontend/API routing | Host distinti e major version per servizio raccolti; proposta di routing per prefisso preservando il path e CORS exact-origin su Ingress API | Confermare punto unico CORS (Ingress/gateway o servizi), metodi/header/max-age, path rewrite/preservazione, CORS Keycloak e routing; host/DNS/TLS da predisporre. |
 | T-02 | API | HTTP JSON REST; major version per servizio, RFC 9457 e mappatura HTTP comune raccolti; endpoint interni solo su rete privata; client credentials M2M/audience destinataria/TLS già concordati | Definire codici Axon per endpoint, path interni, scope, timeout e retry idempotenti; fissare policy di compatibilità/deprecazione. |
 | T-03 | Struttura backend | Direzione scelta: tre servizi per dominio (`axon-catalog`, `axon-release`, `axon-integrations`), quattro immagini totali con Angular; schema e changelog Liquibase separati per servizio | Definire ownership dati e API, coerenza snapshot/catalogo e flussi di lettura immediata. |
 | T-04 | Membership | Gruppi Keycloak scoped per macro-app e ruolo; autorizzazione basata sui claim; `AXON_ADMIN` li gestisce dall'interfaccia Axon | Definire struttura/nomi gruppi, mapping claim, privilegi Admin API minimi e durata/invalidazione token per le revoche. |
