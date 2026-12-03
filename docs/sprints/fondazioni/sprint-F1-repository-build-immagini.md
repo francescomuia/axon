@@ -22,7 +22,7 @@ Convenzione: ogni task elenca **Sotto-task** in ordine consigliato; gli id `Fn-T
 ### F1-T02 — Scaffolding dei quattro repository e collegamento submodule
 - **F1-T02.1** In ciascun backend repo (`axon-catalog`, `axon-release`, `axon-integrations`): scaffolding Quarkus con Maven plugin alla versione pinned (F1-T03): `mvn io.quarkus.platform:quarkus-maven-plugin:<ver>:create -DprojectGroupId=it.fmuiapps.axon -DprojectArtifactId=axon-<nome>`; mantenere il wrapper generato.
   Dipendenze iniziali (nomi anchor alla piattaforma Quarkus pinned): REST, JDBC PostgreSQL, JDBC Liquibase, OIDC, SmallRye Health, Logging JSON; test: JUnit5, RestAssured, Testcontainers-PostgreSQL. *[verify nomi esatti]*
-- **F1-T02.2** In `axon-web`: `ng new axon-web --routing --style=scss --ssr=false --skip-git=false`; verificare `npm run build` e `npm test` (placeholder passano).
+- **F1-T02.2** In `axon-web`: scaffold con Angular 22 (decisione T-29) — `npx @angular/cli@^22 new axon-web --routing --style=scss --ssr=false --skip-git=false` (o CLI installata `^22.3.0`); pin delle versioni `@angular/*`/`@angular/cli` a `^22.3.0` nel `package.json`; verificare `npm run build` e `npm test` (placeholder passano).
 - **F1-T02.3** In ciascun repo: `.gitignore` adeguato (Java: `target/`, `.idea/`, `.env`; Angular: `node_modules/`, `dist/`, `.angular/`), `.editorconfig`, README di servizio con quickstart e confine del servizio (§3.1).
 - **F1-T02.4** Nel repository ombrello: `scripts/verify.sh` che itera i submodule — per i tre backend `./mvnw -q verify`, per `axon-web` `npm ci && npm run build && npm run lint`; exit code aggregato con riepilogo per repo.
 - **F1-T02.5** Cross-check da macchina pulita: `git clone --recursive`; `scripts/verify.sh` verde; nessun artefatto/generato versionato (`git status` pulito dopo build).
@@ -30,8 +30,8 @@ Convenzione: ogni task elenca **Sotto-task** in ordine consigliato; gli id `Fn-T
 - **Dipende da:** F1-T01. **Stima:** M.
 
 ### F1-T03 — Baseline toolchain e versioni
-- **F1-T03.1** Registrare in questo ombrello (README o `docs/toolchain.md`): Java 21 (LTS), Node 22 (LTS), Quarkus versione pinned (ultima stabile/LTS verificata con i sistemisti — il 4.0.1 del PoC non è baseline), Maven ultima stabile (via wrapper), npm bundled con Node 22.
-- **F1-T03.2** `maven-enforcer-plugin` in ciascun backend: `requireJavaVersion` = 21, `requireMavenVersion` ≥ versione pinned; in `axon-web/package.json`: `engines: { node: ">=22", npm: ">=10" }`; `.nvmrc`/`.node-version` = 22.
+- **F1-T03.1** Registrare in questo ombrello (README o `docs/toolchain.md`): Java 21 (LTS), Node **22 LTS ≥ 22.22.3** (requisito engines Angular 22; vedi T-29), Angular **22.3.x** (`@angular/cli` e framework), Quarkus versione pinned (ultima stabile/LTS verificata con i sistemisti — il 4.0.1 del PoC non è baseline), Maven ultima stabile (via wrapper), npm ≥ 10.
+- **F1-T03.2** `maven-enforcer-plugin` in ciascun backend: `requireJavaVersion` = 21, `requireMavenVersion` ≥ versione pinned; in `axon-web/package.json`: `engines: { node: "^22.22.3 || ^24.15.0", npm: ">=10" }`; `.nvmrc`/`.node-version` = `22` (installazioni fresche risolvono a ≥ 22.22.3; annotare la versione patch esatta al primo scaffold).
 - **F1-T03.3** Import BOM Quarkus pinned in tutti e tre i backend (`quarkus-bom` o platform properties); stessa versione ovunque.
 - **F1-T03.4 (gate tecnico)** Verifica Dev Services alla versione pinned — prerequisito reale di F1-T05/F3:
   1. `quarkus.datasource.jdbc.url` **non** impostato in `%dev`/`%test` → `./mvnw quarkus:dev` avvia in automatico PostgreSQL; annotare immagine usata.
@@ -68,7 +68,7 @@ Convenzione: ogni task elenca **Sotto-task** in ordine consigliato; gli id `Fn-T
 ### F1-T07 — Immagini container per i quattro artefatti
 - **F1-T07.1** Backend Dockerfile per servizio (esempio per `axon-catalog`): stage build `maven:3.9-eclipse-temurin-21` (o versione pinned) con cache `dependency:go-offline`; stage runtime `eclipse-temurin:21-jre` (proposta) con utente non-root `1001`; copia di `target/quarkus-app/` (fast-jar) e `target/quarkus-app/lib`, config `ENV JAVA_OPTS_APPEND="-Dquarkus.http.host=0.0.0.0"`; `EXPOSE 8080`; `HEALTHCHECK` curl su `/q/health/ready` (install `curl` minimal nel runtime).
 - **F1-T07.2** `.dockerignore` in ciascun backend: `target/`, `.git/`, `.env*`, `*.md` opzionale.
-- **F1-T07.3** `axon-web` multi-stage: `node:22` build (`npm ci && npm run build`) → runtime `nginxinc/nginx-unprivileged:alpine` (proposta; coerente col vincolo non-root); config nginx SPA fallback (`try_files $uri $uri/ /index.html`); `EXPOSE 8080` (image unprivileged usa 8080).
+- **F1-T07.3** `axon-web` multi-stage: `node:22` build (tag specifico ≥ 22.22.3 alla data della build, es. `node:22.22.3-alpine` o equivalente) (`npm ci && npm run build`) → runtime `nginxinc/nginx-unprivileged:alpine` (proposta; coerente col vincolo non-root); config nginx SPA fallback (`try_files $uri $uri/ /index.html`); `EXPOSE 8080` (image unprivileged usa 8080).
 - **F1-T07.4** Tagging: `<repo>:<git-sha>` locale; documentare il flusso di build manuale (comandi `podman build` per i quattro) in `docs/immagini.md` (proposta) o README.
 - **F1-T07.5** Verifica end-to-end locale: avviare i quattro container, verificare `quarkus.http.host=0.0.0.0` raggiungibile, healthcheck verdi, nessun segreto in layer (`podman history`/ispezione env).
 - **Dipende da:** F1-T02, F1-T05. **Stima:** M.
