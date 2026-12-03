@@ -377,7 +377,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 | Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
 | Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments`; disattivazione componenti fuori MVP. |
 | GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
-| Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
+| Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita (contratti in §5.3 e §5.4). |
 | Promozioni | `POST /releases/v1/{id}/promotions` e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader scoped alla macro-app. |
 | Jira | Sotto `/integrations/v1/jira`: gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
 | Notifiche | Consultazione notifiche in-app sotto `/integrations/v1/notifications`; nessuna API deve esporre credenziali SMTP o Jira. |
@@ -513,7 +513,7 @@ Una mutation Catalog che cambierebbe il release-context mentre esiste almeno una
 }
 ```
 
-**Decisione raccolta:** l'header `Idempotency-Key` è generato dal client (Angular) una volta per submit e riusato identico in caso di timeout o retry; `axon-release` lo persiste come `operationId`. `createdBy`, timestamp di audit (`capturedAt`) e autore della cattura (`capturedBy`) sono derivati lato server dall'identità autenticata e dall'orologio server, non accettati come autorevoli dal browser. `tagSource` registra per ogni item `gitlab` o `manuale`; `axon-release` ne valida l'enum, mentre la verifica server-side che un tag dichiarato `gitlab` provenga da una lettura live va definita col contratto Integrations. Lo snapshot deve includere tutti i componenti del contesto riservato; `axon-release` salva snapshot completo, `catalogRevision` e `reservationId` nella stessa transazione. `ReleaseCreated` in outbox viene aggiunto soltanto se in futuro è approvato un consumer MVP.
+**Decisione raccolta:** l'header `Idempotency-Key` è generato dal client (Angular) una volta per submit e riusato identico in caso di timeout o retry; `axon-release` lo persiste come `operationId`. `createdBy`, timestamp di audit (`capturedAt`) e autore della cattura (`capturedBy`) sono derivati lato server dall'identità autenticata e dall'orologio server, non accettati come autorevoli dal browser. `tagSource` registra per ogni item `gitlab` o `manuale`; `axon-release` ne valida l'enum, mentre la verifica server-side che un tag dichiarato `gitlab` provenga da una lettura live va definita col contratto Integrations. Lo snapshot deve includere tutti i componenti del contesto riservato; `axon-release` salva snapshot completo, `catalogRevision` e `reservationId` nella stessa transazione. `ReleaseCreated` in outbox viene aggiunto soltanto se in futuro è approvato un consumer MVP. Se `baseReleaseId` è fornito deve riferirsi a una Release esistente della stessa macro-app, altrimenti `404` (inesistente) o `422 BASE_RELEASE_INVALID` (macro-app diversa).
 
 Successo: `201 Created`, `Location: /releases/v1/{releaseId}` e DTO con `releaseId`, macro-app, SemVer, base/target, stato `PIANIFICATO`, `catalogRevision`, tempi di audit e snapshot con provenienza per item:
 
@@ -555,6 +555,92 @@ Dopo il commit Release, `axon-release` chiama `POST /internal/v1/release-reserva
 dove `state` è `PREPARING`, `COMMITTED` (con `releaseId` e `reservationId`) o `ABORTED`; `releaseId`/`reservationId` sono presenti solo nello stato terminale pertinente. Un `404` mentre Catalog possiede una reservation è anomalo e non autorizza lo sblocco. **Decisione raccolta:** gli endpoint interni `release-operations` sono accessibili solo ad `axon-catalog` con audience `axon-release` e scope minimo `read:release-operations`; nessun altro client interno è autorizzato in lettura. **Decisione raccolta:** ogni Problem Details Axon include `code` e `correlationId`; `CATALOG_REVISION_CONFLICT` aggiunge `currentRevision`; `CATALOG_CONTEXT_RESERVED` e gli altri conflitti includono `retryable` (`true`/`false`); `SNAPSHOT_INVALID` aggiunge `invalidParams` con i componenti mancanti o in eccesso. `detail` resta sanificato e non espone body upstream. Commit confermato completa la reservation, abort confermato la cancella; stato in corso/timeout mantiene il lock, ritenta e genera allarme oltre la soglia concordata.
 
 Gli errori usano RFC 9457 (`application/problem+json`) e i codici Axon stabili. Oltre ai conflitti sopra, si prevedono `422 SNAPSHOT_INVALID` senza salvataggio e `503`/`504` se Catalog è indisponibile prima della reservation; non deve restare una Release parziale. **Decisione raccolta:** il `201` scatta dopo il commit locale di Release e snapshot; la finalizzazione reservation procede in modo asincrono e il Catalog resta fenced fino alla riconciliazione. **Decisione raccolta:** i codici stabili per questi conflitti sono `CATALOG_REVISION_CONFLICT`, `CATALOG_CONTEXT_RESERVED` (con `retryable: true`), `IDEMPOTENCY_KEY_REUSED`, `RESERVATION_STATE_CONFLICT` e `SNAPSHOT_INVALID`. **Decisioni raccolte:** DTO release-context minimale confermato; `reservationId` non esposto pubblicamente; `catalogRevision` come stringa opaca rigenerata a ogni modifica del contesto; endpoint complete/cancel distinti idempotenti (`204`) con `409 RESERVATION_STATE_CONFLICT` su transizione incompatibile; estensioni Problem Details `code`, `correlationId`, `retryable`, `currentRevision` (solo conflitti di revisione) e `invalidParams` (solo snapshot non valido); query `release-operations` limitata ad `axon-catalog` con scope `read:release-operations`. Restano da fissare l'algoritmo/collisione della `catalogRevision`, i campi esatti delle estensioni e le transizioni degli endpoint di stato Release.
+
+### 5.4 Contratti request/response: dettaglio, modifica, manifest e confronto di Release (bozza)
+
+JWT utente per tutti e quattro gli endpoint; membership `DEVELOPER` o `TEAM_LEADER` scoped alla macro-app della Release. Le promozioni e le transizioni di stato (`PIANIFICATO` → `IN CORSO` → `COMPLETATO`, aggiunta target) restano fuori da questa bozza.
+
+#### Dettaglio Release
+
+`GET /releases/v1/{releaseId}` — restituisce il DTO completo:
+
+```json
+{
+  "releaseId": "<id>",
+  "macroApplicationId": "<id>",
+  "semVer": "<major.minor.patch>",
+  "baseReleaseId": null,
+  "targetEnvironmentId": "<id>",
+  "state": "PIANIFICATO",
+  "notes": "<optional>",
+  "catalogRevision": "<opaque-revision>",
+  "createdAt": "<timestamp>",
+  "createdBy": "<sub-keycloak>",
+  "updatedAt": "<timestamp>",
+  "updatedBy": "<sub-keycloak>",
+  "snapshot": [
+    { "componentId": "<id>", "tag": "<tag>", "tagSource": "gitlab", "capturedAt": "<timestamp>", "capturedBy": "<sub-keycloak>" }
+  ]
+}
+```
+
+`semVer` è immutabile; `notes`/`baseReleaseId`/`snapshot` cambiano solo via la modifica in `PIANIFICATO`. Una Release inesistente → `404`; utente autenticato ma senza membership scoped → `403`. La timeline delle promozioni non è inclusa.
+
+#### Modifica in `PIANIFICATO`
+
+`PATCH /releases/v1/{releaseId}` — campi modificabili: `notes`, `baseReleaseId`, `snapshot`. `semVer` e `state` non sono modificabili via PATCH. Body candidato:
+
+```json
+{
+  "notes": "<optional>",
+  "baseReleaseId": "<id-or-null>",
+  "catalogRevision": "<opaque-revision-attesa>",
+  "snapshot": [
+    { "componentId": "<id>", "tag": "<tag>", "tagSource": "gitlab" }
+  ]
+}
+```
+
+**Decisione raccolta:** quando il body include `snapshot` (sostituzione integrale, non per componente), la validazione ripete la stessa orchestrazione della creazione: reservation sul Catalog con `expectedRevision` = `catalogRevision` inviata, rivalidazione di completezza/coerenza contro il contesto authoritative, sostituzione atomica di Release + snapshot + `COMMITTED`, finalizzazione idempotente della reservation. Se manca `catalogRevision` con `snapshot` presente → `400`. Se il body include solo `notes` e/o `baseReleaseId`, non viene coinvolto il Catalog.
+
+Vincoli: modificabile solo in stato `PIANIFICATO`; altrimenti `409 RELEASE_STATE_CONFLICT` (nuovo codice stabile proposto). `snapshot` deve rispettare gli stessi vincoli della creazione, incluso `SNAPSHOT_INVALID` se incompleto. `baseReleaseId` deve riferirsi a una Release esistente della stessa macro-app, altrimenti `404` (inesistente) o `422 BASE_RELEASE_INVALID` (macro-app diversa; nuovo codice stabile proposto). Nessuna `Idempotency-Key` o `If-Match` richiesta: il body rappresenta lo stato desiderato e il retry è naturalmente sicuro (last-write-wins). Ogni campo effettivamente modificato registra autore/timestamp per audit. Risposta `200 OK` con il DTO di dettaglio.
+
+#### Manifest
+
+`GET /releases/v1/{releaseId}/manifest` — vista di rilascio riusata dal confronto e dalla UI; stessa sorgente dello snapshot, arricchita con stato e target:
+
+```json
+{
+  "releaseId": "<id>",
+  "semVer": "<major.minor.patch>",
+  "state": "IN CORSO",
+  "targetEnvironmentId": "<id>",
+  "baseReleaseId": "<id-or-null>",
+  "items": [
+    { "componentId": "<id>", "tag": "<tag>", "tagSource": "gitlab" }
+  ]
+}
+```
+
+Il manifest non viene persistito: è derivato dalla Release al momento della lettura.
+
+#### Confronto con base esplicita
+
+`GET /releases/v1/{releaseId}/comparison?baseReleaseId={baseReleaseId}` — confronto calcolato on-read, mai persistito. `baseReleaseId` è facoltativo: se assente usa la base salvata della Release; se la Release non ha base e nessun parametro è fornito → `409 COMPARISON_NO_BASE` (nuovo codice stabile proposto, `retryable: false`); se fornito deve riferirsi a una Release esistente della stessa macro-app, altrimenti `404` (inesistente) o `422 BASE_RELEASE_INVALID` (macro-app diversa; stesso codice proposto per la validazione della base in creazione/modifica). Il confronto usa la base esplicita/salvata, non la più recente per SemVer o data.
+
+```json
+{
+  "releaseId": "<id>",
+  "baseReleaseId": "<id>",
+  "components": [
+    { "componentId": "<id>", "baseTag": "<tag-or-null>", "releaseTag": "<tag-or-null>", "modified": true }
+  ],
+  "modifiedCount": 1,
+  "unchangedCount": 5
+}
+```
+
+Un componente è `modified` quando il tag differisce tra base e Release; un componente presente in una sola delle due è `modified` con il tag mancante reso `null`. La risposta evidenzia il sottoinsieme modificato per il rilascio indipendente (B-04/B-05). Nessun calcolo automatico della base da SemVer/data (B-02). Il caso di assenza di base è mostrato esplicitamente, senza fingere un confronto inesistente (A-06).
 
 ## 6. Flussi di integrazione
 
