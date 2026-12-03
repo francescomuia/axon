@@ -71,3 +71,50 @@ In conformità alle specifiche architetturali (**§3.1**), lo sviluppo e l'inter
 * L'accesso o la manipolazione dei dati di un altro dominio deve avvenire **unicamente tramite contratti di interfaccia espliciti**:
     * Chiamate API sincrone (REST / HTTP interna su rete privata).
     * Scambio asincrono di eventi/messaggi (se previsto dal sistema, vincolato alla policy outbox e all'approvazione del broker).
+
+## 📦 Come utilizzare axon-common (Maven Dependency)
+
+Questo progetto è pubblicato su **GitHub Packages**. Per poter scaricare la dipendenza, Maven deve essere autenticato tramite un Personal Access Token (PAT).
+
+> [!CAUTION]
+> ### ⚠️ NOTA DI SICUREZZA FONDAMENTALE
+> **NON committare MAI le tue credenziali o il file `settings.xml` nel repository Git.**  
+> Il file `settings.xml` deve risiedere **esclusivamente** nella tua cartella utente locale (`~/.m2/settings.xml`) e contiene dati sensibili (Token). Assicurati che non venga mai aggiunto al controllo versione.
+
+---
+
+### 1. Genera un Personal Access Token (PAT)
+Per scaricare i pacchetti è necessario un token con permessi di sola lettura:
+
+1. Su GitHub, vai su: **Settings** > **Developer settings** > **Personal access tokens** > **Tokens (classic)** (oppure [clicca qui](https://github.com/settings/tokens)).
+2. Clicca su **Generate new token (classic)**.
+3. Assegna una nota (es. `Maven GitHub Packages (Read)`).
+4. Seleziona **SOLO** lo scope:
+    - [x] `read:packages` (Download packages from GitHub Package Registry)
+5. Clicca su **Generate token** e copia il valore generato.
+
+---
+
+### 2. Configura Maven sul tuo computer (`~/.m2/settings.xml`)
+
+Apri (o crea se non esiste) il file:
+- **Linux / macOS:** `~/.m2/settings.xml`
+- **Windows:** `C:\Users\<TuoNomeUtente>\.m2\settings.xml`
+
+Aggiungi la configurazione del server inserendo il tuo username GitHub e il Token generato al punto precedente:
+
+```xml
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0
+                      http://maven.apache.org/xsd/settings-1.0.0.xsd">
+
+  <servers>
+    <server>
+      <id>github</id>
+      <username>IL_TUO_USERNAME_GITHUB</username>
+      <password>IL_TUO_PERSONAL_ACCESS_TOKEN</password>
+    </server>
+  </servers>
+
+</settings>
