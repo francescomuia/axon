@@ -865,6 +865,8 @@ Esempio completo (`CATALOG_REVISION_CONFLICT`):
 | `TARGET_ALREADY_PRESENT` | 409 | `retryable: false` |
 | `TARGET_NOT_PROMOTED` | 409 | `retryable: false` |
 | `MEMBERSHIP_OPERATION_STATE_CONFLICT` | 409 | `retryable: false` |
+| `GITLAB_ACCOUNT_NOT_LINKED` | 409 | `retryable: false` |
+| `JIRA_NOT_CONFIGURED` | 409 | `retryable: false` |
 
 I client decidono sullo `status` e sul `code`, non analizzano `detail`. Gli errori delle dipendenze interne sono tradotti nel Problem Details Axon, senza esporre il body upstream.
 
@@ -888,7 +890,7 @@ Con autorizzazione verificata, la lettura dei tag usa il token OAuth GitLab dele
 }
 ```
 
-Elenco ordinato per data di creazione decrescente (se disponibile) o per nome; array vuoto è un esito valido, distinto da qualsiasi errore. Utente senza account GitLab collegato o token revocato → `409 GITLAB_ACCOUNT_NOT_LINKED` (nuovo codice stabile proposto, `retryable: false`; la UI propone di collegare l'account). GitLab irraggiungibile/timeout/401/403/rate limit → `502`/`503`/`504` con i codici generici di §5.8; mai presentati come “nessun tag”. Se GitLab non è disponibile la creazione non si blocca: è consentito l'inserimento manuale marcato `manuale` (A-04), senza dichiarare verifica live. La conferma che un tag dichiarato `gitlab` provenga davvero da una lettura live avviene qui: `axon-release` registra la provenienza dichiarata dalla UI, mentre `axon-integrations` non “promuove” un tag manuale a live.
+Elenco ordinato per data di creazione decrescente (se disponibile) o per nome; array vuoto è un esito valido, distinto da qualsiasi errore. Utente senza account GitLab collegato o token revocato → `409 GITLAB_ACCOUNT_NOT_LINKED` (codice stabile confermato, `retryable: false`; la UI propone di collegare l'account). GitLab irraggiungibile/timeout/401/403/rate limit → `502`/`503`/`504` con i codici generici di §5.8; mai presentati come “nessun tag”. Se GitLab non è disponibile la creazione non si blocca: è consentito l'inserimento manuale marcato `manuale` (A-04), senza dichiarare verifica live. La conferma che un tag dichiarato `gitlab` provenga davvero da una lettura live avviene qui: `axon-release` registra la provenienza dichiarata dalla UI, mentre `axon-integrations` non “promuove” un tag manuale a live.
 
 #### Validazione JQL (token tecnico)
 
@@ -908,7 +910,7 @@ Risposta sempre `200 OK` con esito di validazione:
 { "valid": false, "errorCode": "JIRA_JQL_PARSE_ERROR", "detail": "<sanificato>" }
 ```
 
-La validazione usa il token tecnico read-only della macro-app (`jira_macro_application_config`, cifrato). Token tecnico non configurato → `409 JIRA_NOT_CONFIGURED` (nuovo codice stabile proposto, `retryable: false`). Jira irraggiungibile/timeout/errore upstream → `502`/`503`/`504`, **mai** `valid: false`. `errorCode` è stabile e non include il JQL in chiaro oltre quanto necessario; `detail` sanificato.
+La validazione usa il token tecnico read-only della macro-app (`jira_macro_application_config`, cifrato). Token tecnico non configurato → `409 JIRA_NOT_CONFIGURED` (codice stabile confermato, `retryable: false`). Jira irraggiungibile/timeout/errore upstream → `502`/`503`/`504`, **mai** `valid: false`. `errorCode` è stabile e non include il JQL in chiaro oltre quanto necessario; `detail` sanificato.
 
 #### Notifiche in-app
 
