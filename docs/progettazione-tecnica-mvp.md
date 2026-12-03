@@ -378,7 +378,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 | Catalogo | CRUD essenziale sotto `/catalog/v1/macro-applications/{id}/components` e `/environments` (contratti in §5.5); disattivazione componenti fuori MVP. |
 | GitLab | Sotto `/integrations/v1/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
 | Release | Sotto `/releases/v1`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita (contratti in §5.3 e §5.4). |
-| Promozioni | `POST /releases/v1/{id}/promotions` e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader scoped alla macro-app. |
+| Promozioni | `POST /releases/v1/{id}/promotions`, `POST /releases/v1/{id}/targets`, `POST /releases/v1/{id}/complete` e `GET /releases/v1/{id}/promotions`; server-authoritative, autorizzate per Team Leader scoped alla macro-app (contratti in §5.6). |
 | Jira | Sotto `/integrations/v1/jira`: gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
 | Notifiche | Consultazione notifiche in-app sotto `/integrations/v1/notifications`; nessuna API deve esporre credenziali SMTP o Jira. |
 
@@ -709,6 +709,60 @@ Sotto `/catalog/v1/macro-applications/{macroApplicationId}/environments` — ste
 ```
 
 Gli ambienti non hanno ordine implicito e non si mappano destinazioni condivise (regola di dominio). Aggiunta e rinomina alterano `catalogRevision` e sono bloccate durante `HELD` (`409 CATALOG_CONTEXT_RESERVED`). `name` univoco per macro-app → `409 CATALOG_NAME_CONFLICT`.
+
+### 5.6 Contratti request/response: promozioni, target e completamento (bozza)
+
+JWT utente; solo Team Leader scoped alla macro-app (Developer esclusi, `AXON_ADMIN` senza permessi impliciti). Tutti gli endpoint sono server-authoritative; gli audit registrano autore e timestamp. Nessuna cancellazione/revoca di promozioni in MVP.
+
+#### Registrazione promozione
+
+`POST /releases/v1/{releaseId}/promotions` — body:
+
+```json
+{ "environmentId": "<id>" }
+```
+
+`201 Created` con DTO di promozione:
+
+```json
+{
+  "promotionId": "<id>",
+  "releaseId": "<id>",
+  "environmentId": "<id>",
+  "promotedAt": "<timestamp>",
+  "promotedBy": "<sub-keycloak>"
+}
+```
+
+Regole: si può registrare una promozione in qualunque ambiente configurato per la macro-app (non serve che sia un target). Vincolo di unicità per Release+ambiente: duplicato → `409 PROMOTION_ALREADY_EXISTS` (nuovo codice stabile proposto, `retryable: false`). Ambiente inesistente → `404`; ambiente di un'altra macro-app → `422 ENVIRONMENT_INVALID` (nuovo codice stabile proposto). Consentita solo in stato `PIANIFICATO` o `IN CORSO`; in `COMPLETATO` → `409 RELEASE_STATE_CONFLICT` (suggestione UI: aggiungere un target). La registrazione della prima promozione porta la Release da `PIANIFICATO` a `IN CORSO` nella stessa transazione. Nessuna `Idempotency-Key`: l'unicità per Release+ambiente rende il retry sicuro (stessa risposta di conflitto o la promozione già presente). Le promozioni non hanno stato autonomo e non generano artefatti (B-07).
+
+`GET /releases/v1/{releaseId}/promotions` — elenco paginato (convenzione comune) ordinato per `promotedAt` crescente; restituisce i DTO di promozione.
+
+#### Aggiunta di un target
+
+`POST /releases/v1/{releaseId}/targets` — body:
+
+```json
+{ "environmentId": "<id>" }
+```
+
+Usa lo stesso controllo di esistenza/appartenenza alla macro-app (`404`/`422 ENVIRONMENT_INVALID`) e le stesse autorizzazioni (Team Leader scoped). L'ambiente diventa il **target corrente** della Release (il precedente target resta implicito nelle promozioni già registrate): in `PIANIFICATO` imposta il target corrente; in `IN CORSO` fissa un nuovo target corrente; in `COMPLETATO` la Release torna a `IN CORSO`. Ri-aggiungere lo stesso ambiente come target → `409 TARGET_ALREADY_PRESENT` (nuovo codice stabile proposto). `200 OK` con il DTO di dettaglio aggiornato. Non impone promozioni negli ambienti intermedi (regola di dominio).
+
+#### Completamento esplicito
+
+`POST /releases/v1/{releaseId}/complete` — nessun body. Precondizione: esiste una promozione registrata per il target corrente della Release, altrimenti `409 TARGET_NOT_PROMOTED` (nuovo codice stabile proposto, `retryable: false`) e lo stato non cambia. Se la precondizione è soddisfatta → stato `COMPLETATO`. Già `COMPLETATO` → `200 OK` idempotente. Da `PIANIFICATO` senza promozioni → fallisce la precondizione (`409 TARGET_NOT_PROMOTED`). `200 OK` con il DTO di dettaglio aggiornato.
+
+#### Matrice delle transizioni
+
+| Stato iniziale | Operazione | Esito |
+|---|---|---|
+| `PIANIFICATO` | prima promozione | `IN CORSO` |
+| `PIANIFICATO` / `IN CORSO` | promozione | consentita (ambiente qualsiasi dell'app, unicità per Release+ambiente) |
+| `COMPLETATO` | promozione | `409 RELEASE_STATE_CONFLICT` |
+| qualsiasi | add-target | target corrente aggiornato; se `COMPLETATO` → `IN CORSO` |
+| `IN CORSO` con promozione nel target corrente | complete | `COMPLETATO` |
+| `COMPLETATO` | complete | `200 OK` idempotente |
+| `PIANIFICATO` | complete | `409 TARGET_NOT_PROMOTED` |
 
 ## 6. Flussi di integrazione
 
