@@ -1188,7 +1188,7 @@ I framework di test e le convenzioni precise di fixture non sono scelti in quest
 Dopo l'approvazione della progettazione e il gate Jira 3LO:
 
 1. **Fondazioni:** repository applicativo, build degli artefatti secondo la suddivisione approvata, configurazione locale, connessione PostgreSQL, Liquibase, OIDC e autorizzazione.
-2. **Vertical slice catalogo:** creare macro-app, associare il creatore, componenti, ambienti e membership amministrata da `AXON_ADMIN`.
+2. **Vertical slice catalogo:** creare macro-app (creatore → Team Leader), componenti, ambienti e membership amministrata da `AXON_ADMIN`.
 3. **Vertical slice Release:** snapshot completo, fonte tag GitLab/manuale, SemVer, base, confronto e note in stato ammesso.
 4. **Promozione:** audit, unicità ambiente, `IN CORSO` e completamento esplicito del Team Leader.
 5. **Jira:** collegamento 3LO foreground, token tecnico background, JQL e incident; rispettare il gate 3LO.
@@ -1232,4 +1232,13 @@ La progettazione è pronta per il coding quando:
 3. modello dati e API sono allineati con i criteri di accettazione della specifica MVP;
 4. nessun segreto è necessario nel repository per build o test.
 
-Fino a quel momento questa resta una bozza di analisi tecnica; non contiene codice applicativo e non autorizza il coding.
+### Stato della revisione (1 dicembre 2026)
+
+Revisione completa del documento contro i criteri, senza implicare approvazione (che resta decisione dell'utente):
+
+1. **Proposte T-01…T-21:** le scelte di prodotto e di design sono raccolte nel testo. In attesa di terzi o di verifiche (non di scelte di design): T-01 (verifica Ingress NGINX/CORS con sistemisti), T-02 (durata supporto/deprecazione major), T-04, T-17, T-18, T-19 e T-20 (Keycloak: FGAP sul realm target, path gruppi, lifespan token, audience su tutte le API), T-06 (custodia/rotazione della chiave Secret con sistemisti), T-07 (maturità di `quarkus-quartz` alla versione scelta), T-09 (criteri di retry degli adapter esterni non coperti dai contratti, per esempio SMTP in invio), T-15 e T-16 (custodia e gate GitLab), T-13 (dettagli fisici con i DBA), T-12 (validare i timeout in fase di integrazione), T-14 (eseguire i test dei destinatari di §6.4), T-10 (convenzioni di test in fase implementativa). L'approvazione o modifica puntuale resta all'utente.
+2. **Gate T-08 / T-16:** non superati (rinviati per decisione dell'utente). I contratti subordinati sono marcati in §5.9; il foreground Jira usa al momento solo token tecnico (sfondo) e la lettura tag GitLab resta subordinata al gate del callback.
+3. **Allineamento modello dati/API ↔ specifica:** verificato criterio per criterio (A-01…A-14, B-01…B-07, C-01…C-11, D-01…D-09). Unica divergenza trovata (D-02) riconciliata: la JQL è attiva solo dopo validazione server-side registrata (`incidentJqlStatus`, §5.5/§5.9). A-08 (nessuna pipeline/deployment avviato dal prodotto) è ora esplicito (§4.1). D-03 resta subordinato al gate T-08. Nessun criterio risulta privo di mappatura nel progetto.
+4. **Nessun segreto nel repository:** scansione dei file tracciati senza riscontri (nessuna chiave privata, password, token o client secret in chiaro); il documento non contiene credenziali; i valori sensibili restano in canali sicuri/Kubernetes Secret.
+
+Finché i gate non sono superati e l'approvazione non è dichiarata, questa resta una bozza di analisi tecnica; non contiene codice applicativo e non autorizza il coding.
