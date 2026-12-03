@@ -131,27 +131,44 @@ sequenceDiagram
         UI-->>Dev: Consenti inserimento manuale con fonte/audit
     end
     Dev->>UI: Seleziona SemVer, base, target e tag
-    UI->>Rel: Crea Release con snapshot completo e revisione catalogo
-    Rel->>Cat: Leggi composizione authoritative (sincrono)
-    Cat-->>Rel: Componenti/ambienti correnti + revisione
-    alt Catalogo disponibile e snapshot valido
+    UI->>Rel: Crea Release con snapshot completo e catalogRevision
+    Rel->>Cat: Verifica expectedRevision e crea reservation (proposta)
+    Cat-->>Rel: Reservation + contesto authoritative, oppure 409
+    alt Reservation valida e snapshot coerente
         Rel->>DB: Transazione: Release + snapshot completo
         opt Consumer ReleaseCreated approvato per MVP
             Rel->>DB: Aggiunge evento outbox nella stessa transazione
         end
         DB-->>Rel: Commit
+        Rel->>Cat: Completa reservation (idempotente)
+        Cat-->>Rel: Reservation chiusa
         Rel-->>UI: Release PIANIFICATO
         opt Consumer ReleaseCreated approvato per MVP
             Dispatcher->>DB: Legge eventi outbox non pubblicati
             DB-->>Dispatcher: ReleaseCreated
             Dispatcher-->>Bus: Pubblica evento asincrono
         end
-    else Catalogo non disponibile o snapshot incoerente
+    else Conflitto revisione, Catalog indisponibile o snapshot incoerente
+        opt Reservation creata e raggiungibile
+            Rel->>Cat: Cancella reservation (idempotente)
+        end
         Rel-->>UI: Errore esplicito - nessuna Release parziale
     end
 ```
 
 **Decisione raccolta:** se la revisione del catalogo cambia tra la selezione UI e il salvataggio, `axon-release` rifiuta la richiesta con `409`, la UI ricarica il catalogo e chiede di riconfermare lo snapshot. Se il catalogo è indisponibile, la Release non viene salvata; l'errore resta distinto da uno snapshot incompleto.
+
+##### Contratto sincrono `axon-release` ↔ `axon-catalog` (bozza)
+
+Le rotte e i DTO seguenti sono esempi da concordare, non API approvate.
+
+1. **Caricamento del form:** Angular chiede ad `axon-catalog` il contesto authoritative per la macro-app, ad esempio `GET /catalog/macro-applications/{id}/release-context`. La risposta contiene componenti/ambienti ammessi e una `catalogRevision` opaca (eventualmente esposta come `ETag`). Questa revisione è scoped alla macro-app e identifica esattamente il contesto restituito; non è un timestamp. Va aggiornata quando cambia un dato del contesto che può invalidare la selezione della Release.
+2. **Invio creazione:** Angular invia ad `axon-release` SemVer, base, target, snapshot completo (component ID, tag e provenienza) e la `catalogRevision` caricata. `axon-release` non considera autorevole l'elenco componenti/ambienti inviato dal browser.
+3. **Validazione backend:** `axon-release` usa una chiamata service-to-service autenticata verso `axon-catalog` (client identity e audience dedicate, TLS; non inoltra il bearer utente) per verificare la revisione e ottenere il contesto authoritative. La risposta deve consentire di verificare che lo snapshot includa i componenti previsti e che il target sia ammesso. Solo dopo la validazione `axon-release` salva Release e snapshot completi in una singola transazione locale, conservando la revisione catalogo usata.
+
+**Esiti HTTP candidati:** revisione non più corrente → `409` con codice stabile `CATALOG_REVISION_CONFLICT` e nuova revisione, senza salvare; catalogo indisponibile/timeout → errore di dipendenza (per esempio `503`/`504`), senza salvataggio e distinto da snapshot non valido; snapshot incompleto o non coerente col contesto → errore di validazione (per esempio `422`), senza salvataggio. Codici/body precisi restano da concordare.
+
+**Concorrenza da risolvere prima di implementare:** il solo schema “leggi la revisione corrente, confrontala, poi salva in `axon-release`” lascia una finestra TOCTOU: `axon-catalog` potrebbe cambiare dopo la risposta positiva e prima del commit della Release. Quello schema garantisce il `409` solo se la revisione è già cambiata al momento della validazione, non la regola letterale “nessun cambiamento prima del commit”. Per mantenere quest'ultima, la proposta tecnica è una **reservation/fencing** lato Catalog: una richiesta idempotente con `expectedRevision` e `operationId` confronta la revisione e, se coincide, impedisce temporaneamente modifiche al contesto fino alla risoluzione della creazione Release. Le rotte indicative potrebbero essere `POST /internal/v1/macro-applications/{id}/release-reservations`, poi `POST /internal/v1/release-reservations/{reservationId}/complete` oppure `/cancel`; i path non sono approvati. Se la transazione locale Release fallisce, `axon-release` cancella la reservation e non crea la Release. Se la Release è già stata committata ma la conferma della reservation fallisce o va in timeout, non si annulla la Release né si sblocca alla cieca il Catalog: si conserva l'ID reservation nella Release, si ritenta la conferma in modo idempotente e si riconcilia l'esito. Vanno definiti scadenza/heartbeat, recovery di reservation orfane e risposta API in questo caso. Questo aggiunge coordinamento e stati operativi; reservation e recovery non sono ancora approvate. **Raccomandazione:** usare questa opzione se il requisito `409` prima del commit è rigoroso; in alternativa va concordato esplicitamente un punto di linearizzazione meno forte (validazione finale del Catalog, prima del commit Release).
 
 **Letture integrazioni sincrone:** Angular richiede i tag live a `axon-integrations` mentre l'utente seleziona i componenti; la validazione JQL e la ricerca incident foreground restituiscono risposta immediata da Jira. Errori/timeout devono essere espliciti e non equivalere a liste vuote. Solo per tag GitLab è consentito il fallback manuale già approvato; le query Jira non hanno un fallback manuale di risultati.
 
@@ -328,7 +345,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 | Membership | Operazioni di assegnazione/revoca gestite da `AXON_ADMIN` via Axon e gruppi Keycloak; `axon-catalog` mantiene il workflow locale pending/reconciler e scrive l'outbox `MembershipChanged` dopo conferma. Il dispatcher broker resta disattivato finché non è approvato un consumer MVP. |
 | Catalogo | CRUD essenziale sotto `/catalog/macro-applications/{id}/components` e `/environments`; disattivazione componenti fuori MVP. |
 | GitLab | Sotto `/integrations/gitlab`: lettura tag live e registrazione manuale esplicitamente marcata; mai presentare input manuale come verifica live. |
-| Release | Sotto `/releases`: creazione, dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
+| Release | Sotto `/releases`: creazione (invia `catalogRevision` e snapshot completo; `axon-release` valida sincronicamente col Catalog), dettaglio, modifica in `PIANIFICATO`, manifest e confronto con base esplicita. |
 | Promozioni | `POST /releases/{id}/promotions` e azione esplicita di completamento, entrambe server-authoritative e autorizzate per Team Leader scoped alla macro-app. |
 | Jira | Sotto `/integrations/jira`: gestione JQL, validazione via token tecnico, ricerca incident foreground via OAuth 3LO; configurazione tecnica Jira autorizzata ai membri della macro-app. |
 | Notifiche | Consultazione notifiche in-app sotto `/integrations/notifications`; nessuna API deve esporre credenziali SMTP o Jira. |
@@ -466,7 +483,7 @@ Questa sequenza è una proposta, non un'autorizzazione a iniziare lo sviluppo.
 | T-10 | Test | Test di dominio, API, adapter e end-to-end Tutor | Concordare framework/convenzioni durante la progettazione implementativa, senza cambiare lo stack già scelto. |
 | T-11 | Trasporto eventi | Asincrono; outbox/inbox, at-least-once. RabbitMQ primo candidato, Artemis alternativa. Quarkus 4.0.1 scelto solo per PoC locale; non è baseline di produzione. Guida: [`docs/poc-broker-locale-quarkus-4.md`](poc-broker-locale-quarkus-4.md). | Eseguire il harness usa-e-getta sulla workstation con Java, Maven Wrapper e Docker/Podman compatibile. PoC locale non chiude HA/persistenza Kubernetes, TLS/secret management o runbook, da validare con sistemisti. |
 | T-12 | Letture sincrone | Modello ibrido scelto: query/validazioni interattive sincrone; propagazione e processi durevoli asincroni | Mappare i flussi e definire timeout/retry e comportamento UI per ogni errore o esito esterno. |
-| T-13 | Revisione catalogo durante la creazione | `axon-release` legge sincronicamente il catalogo authoritative; se la revisione cambia, rifiuta con `409` e la UI ricarica/conferma | Definire il formato della revisione catalogo e assicurare che errori di indisponibilità siano distinti da snapshot incompleto. |
+| T-13 | Contratto sincrono Catalog → Release | Direzione raccolta: inviare la revisione letta dal form; `axon-release` verifica il contesto authoritative e rifiuta con `409` se è cambiato; errori Catalog distinti da snapshot incompleto. | Definire DTO/revision token, codici errore e semantica della reservation/fencing necessaria per garantire il `409` fino al commit Release; definire idempotenza e recovery delle reservation. |
 | T-14 | Destinatari reminder | Lettura membri via Admin API, senza copia locale; retry limitati alla finestra e nessun invio parziale; email solo se presente e verificata, altrimenti in-app e audit mancato invio | Testare che indirizzi mancanti/non verificati non ricevano email e che il mancato invio sia auditato; verificare l'escalation dopo la finestra. |
 | T-15 | Custodia OAuth GitLab | Custodia server-side cifrata per utente nel servizio integrazioni; Angular non riceve il token | Definire lifecycle, refresh/revoca/cancellazione, schema di cifratura e callback backend senza token nei log. |
 | T-16 | Gate GitLab callback | GitLab self-managed 19.5; PKCE/tag verificati; redirect aggiungibile; client secret presente; scope deciso `read_api`; documentazione 19-5-stable conferma refresh/revoca | Predisporre callback HTTPS attendibile e fare test end-to-end dell'istanza/app: code exchange PKCE lato backend, persistenza cifrata, refresh con rotazione, revoca e assenza segreti in browser/log. |
