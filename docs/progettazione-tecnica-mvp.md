@@ -392,7 +392,7 @@ L'uso di vincoli DB specifici, strategia d'isolamento e forma esatta delle trans
 
 #### Formato degli errori
 
-**Decisione raccolta:** usare RFC 9457 Problem Details con `Content-Type: application/problem+json`. Ogni errore include `type`, `title`, `status`, `detail` e `instance`; estensioni Axon: `code` stabile e `correlationId`. I client decidono sullo `status` e sul `code`, non analizzano il testo di `detail`.
+**Decisione raccolta:** usare RFC 9457 Problem Details con `Content-Type: application/problem+json`. Ogni errore include `type`, `title`, `status`, `detail` e `instance`; estensioni Axon: `code` stabile e `correlationId`. I client decidono sullo `status` e sul `code`, non analizzano il testo di `detail`. Il formato concreto (URI del `type`, lingua dei testi, envelope `invalidParams`, tabella dei codici stabili) è fissato in §5.8.
 
 **Decisione raccolta:** mappatura HTTP comune: `400` richiesta malformata, `401` autenticazione mancante/non valida, `403` autenticato ma non autorizzato, `404` risorsa assente, `409` conflitto di stato/revisione/reservation o chiave idempotente riusata con un payload diverso, `422` dati sintatticamente validi ma semanticamente non accettabili, `429` rate limit, `500` errore inatteso, `502`/`503`/`504` dipendenza upstream non valida/indisponibile/in timeout. I codici applicativi stabili restano specifici per endpoint; le estensioni `invalidParams`, `retryable` e `Retry-After` sono facoltative e vanno usate dove pertinenti.
 
@@ -484,7 +484,7 @@ Ripetere la stessa richiesta/operationId restituisce `201` con la stessa reserva
   "type": "https://axon.fmuiapps.com/problems/catalog-revision-conflict",
   "title": "Catalog revision conflict",
   "status": 409,
-  "detail": "La revisione del contesto non è più corrente; ricaricare e riconfermare la selezione.",
+  "detail": "The release context revision is no longer current; reload and reconfirm the selection.",
   "instance": "/internal/v1/macro-applications/<id>/release-reservations",
   "code": "CATALOG_REVISION_CONFLICT",
   "correlationId": "<id>",
@@ -811,6 +811,62 @@ Risposta `200 OK` se lo stato desiderato è stato verificato sincronicamente, op
 #### Note operative
 
 Il token del membro riflette i nuovi gruppi al successivo rinnovo (access token breve, target 5–10 minuti; da confermare con i sistemisti). Il dispatcher broker dell'outbox resta disattivato finché non è identificato un consumer/caso d'uso MVP; retention, ownership e replay del backlog vanno definiti prima di attivarlo.
+
+### 5.8 Problem Details: formato comune e codici stabili (bozza)
+
+**Decisioni raccolte:** formato RFC 9457 (`application/problem+json`); `type` = `https://axon.fmuiapps.com/problems/<slug>`, dove lo slug è coerente con il `code` (la URI identifica il problema, non deve risolvere a una pagina); `title` stabile in inglese, `detail` in inglese e sicuro (niente stack trace, SQL, token, body upstream o dati personali non necessari); `instance` = path della richiesta; estensioni comuni `code` (stabile) e `correlationId` (generato server-side, riverberato anche nell'header di risposta `X-Correlation-Id`); la UI localizza per `code`. `retryable` (booleano) presente su tutti i `409`/`503`/`504`, omessa altrove. `Retry-After` su `429` e dove pertinente su `503`/`504`. `invalidParams` è un array `{ "name": "<campo>", "reason": "<motivo stabile>" }` con `reason` machine-readable (`missing`, `extra`, `invalid`, `conflicts-with`).
+
+Esempio completo (`CATALOG_REVISION_CONFLICT`):
+
+```json
+{
+  "type": "https://axon.fmuiapps.com/problems/catalog-revision-conflict",
+  "title": "Catalog revision conflict",
+  "status": 409,
+  "detail": "The release context revision is no longer current; reload and reconfirm the selection.",
+  "instance": "/releases/v1",
+  "code": "CATALOG_REVISION_CONFLICT",
+  "correlationId": "01J9Z3Y2TQ8V0ZJGM3N8Y2C1AB",
+  "retryable": false,
+  "currentRevision": "<opaque-revision-corrente>"
+}
+```
+
+#### Codici generici (mappatura HTTP comune, confermata)
+
+| code | status | slug | Estensioni |
+|---|---|---|---|
+| `MALFORMED_REQUEST` | 400 | `malformed-request` | — |
+| `UNAUTHENTICATED` | 401 | `unauthenticated` | — |
+| `ACCESS_DENIED` | 403 | `access-denied` | — |
+| `RESOURCE_NOT_FOUND` | 404 | `resource-not-found` | — |
+| `VALIDATION_FAILED` | 422 | `validation-failed` | `invalidParams?` |
+| `RATE_LIMITED` | 429 | `rate-limited` | — (+`Retry-After`) |
+| `INTERNAL_ERROR` | 500 | `internal-error` | — |
+| `UPSTREAM_ERROR` | 502 | `upstream-error` | `retryable: false` |
+| `UPSTREAM_UNAVAILABLE` | 503 | `upstream-unavailable` | `retryable: true` |
+| `UPSTREAM_TIMEOUT` | 504 | `upstream-timeout` | `retryable: true` |
+
+#### Codici di dominio confermati
+
+| code | status | Estensioni |
+|---|---|---|
+| `CATALOG_REVISION_CONFLICT` | 409 | `currentRevision`, `retryable: false` |
+| `CATALOG_CONTEXT_RESERVED` | 409 | `retryable: true` |
+| `IDEMPOTENCY_KEY_REUSED` | 409 | `retryable: false` |
+| `RESERVATION_STATE_CONFLICT` | 409 | `currentState`, `retryable: false` |
+| `SNAPSHOT_INVALID` | 422 | `invalidParams` (componenti `missing`/`extra`), `retryable: false` |
+| `BASE_RELEASE_INVALID` | 422 | `invalidParams` (campo `baseReleaseId`, `reason: invalid` o `conflicts-with`), `retryable: false` |
+| `RELEASE_STATE_CONFLICT` | 409 | `retryable: false` |
+| `COMPARISON_NO_BASE` | 409 | `retryable: false` |
+| `CATALOG_NAME_CONFLICT` | 409 | `invalidParams` (campo in conflitto), `retryable: false` |
+| `ENVIRONMENT_INVALID` | 422 | `invalidParams` (campo `environmentId`, `reason: invalid` o `conflicts-with`), `retryable: false` |
+| `PROMOTION_ALREADY_EXISTS` | 409 | `retryable: false` |
+| `TARGET_ALREADY_PRESENT` | 409 | `retryable: false` |
+| `TARGET_NOT_PROMOTED` | 409 | `retryable: false` |
+| `MEMBERSHIP_OPERATION_STATE_CONFLICT` | 409 | `retryable: false` |
+
+I client decidono sullo `status` e sul `code`, non analizzano `detail`. Gli errori delle dipendenze interne sono tradotti nel Problem Details Axon, senza esporre il body upstream.
 
 ## 6. Flussi di integrazione
 
