@@ -2,11 +2,11 @@
 
 ## Scopo e confini
 
-GitLab aziendale non è raggiungibile dalle workstation. In `axon-integrations`, F1-T06 mantiene `GitLabPort` e uno stub deterministico `dev`/`test` per sviluppare senza rete; WireMock simula invece **le API HTTP upstream GitLab** per i test del client/adapter e, se utile, per un profilo locale esplicitamente selezionato. I mapping e i dati di esempio sotto sono una specifica di lavoro: non implicano che WireMock o l'adapter siano già implementati.
+GitLab aziendale non è raggiungibile dalle workstation. In `axon-integrations`, F1-T06 mantiene `GitLabPort`: in `dev`/`test` il suo adapter HTTP usa WireMock per simulare **le API HTTP upstream GitLab** con fixture deterministiche, senza stub Java separati. I mapping da soli non costituiscono un adapter funzionante: avvio di WireMock, configurazione URL e implementazione della porta vanno verificati.
 
 Il servizio Axon espone un contratto distinto, `GET /integrations/v1/gitlab/tags?repositoryRef=...` (§5.9 del [design](progettazione-tecnica-mvp.md#59-contratti-requestresponse-integrations)). **Non** configurare quel percorso come endpoint GitLab in WireMock. L'autorizzazione utente/membership è responsabilità di Axon, non dei mapping GitLab.
 
-Il gate **T-16 resta aperto**: stub e test locali HTTP non abilitano né sostituiscono l'implementazione del callback/custodia OAuth e della lettura live, subordinate al gate. Nessuna credenziale reale o URL aziendale nei mapping o nei log; usare solo valori fittizi. Niente fallback silenzioso a WireMock o stub in `prod` e nessuna rete esterna nei test. L'integrazione live si verifica dal runtime applicativo dopo il gate.
+Il gate **T-16 resta aperto**: simulazioni e test locali HTTP non abilitano né sostituiscono l'implementazione del callback/custodia OAuth e della lettura live, subordinate al gate. Nessuna credenziale reale o URL aziendale nei mapping o nei log; usare solo valori fittizi. Niente fallback silenzioso a WireMock o mock in `prod` e nessuna rete esterna nei test. L'integrazione live si verifica dal runtime applicativo dopo il gate.
 
 ## Endpoint da simulare
 
@@ -80,4 +80,4 @@ L'OpenAPI 19.5 non dichiara header di paginazione nella risposta `200` di questi
 
 Mettere mapping e fixture nel repository `axon-integrations`, con istruzioni per avvio, scelta del profilo/URL locale e arresto. Usare una porta dinamica nei test o una porta locale configurabile; non pubblicare WireMock in produzione. La versione WireMock e la modalità di esecuzione (processo o container) sono scelte implementative da fissare e verificare per la toolchain del progetto; non sono ancora pinnate qui.
 
-F1-T06 è verificabile quando i test sono ripetibili senza rete esterna, gli scenari sopra sono coperti secondo gli endpoint effettivamente usati, gli stub SPI restano disponibili e la matrice profili/avvio è documentata. I test WireMock verificano solo il contratto simulato; disponibilità, permessi, paginazione e comportamento dell'istanza GitLab reale richiedono un collaudo successivo dall'ambiente applicativo dopo T-16.
+F1-T06 è verificabile quando i test sono ripetibili senza rete esterna, gli scenari sopra sono coperti secondo gli endpoint effettivamente usati, gli adapter delle porte sono configurati verso WireMock in `dev`/`test` e la matrice profili/avvio è documentata. I test WireMock verificano solo il contratto simulato; disponibilità, permessi, paginazione e comportamento dell'istanza GitLab reale richiedono un collaudo successivo dall'ambiente applicativo dopo T-16.

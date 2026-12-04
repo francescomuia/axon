@@ -146,7 +146,7 @@ Con Dev Services disabilitati è necessario fornire la configurazione esplicita 
 
 ### Simulazione GitLab
 
-Per gli stub locali e i test HTTP con WireMock, inclusi gli endpoint GitLab da simulare e i limiti del gate T-16, vedi [Simulazione GitLab con WireMock](docs/wiremock-gitlab.md). La guida descrive il lavoro previsto da F1-T06, non un servizio già disponibile.
+Per gli adapter HTTP GitLab e Jira configurati verso WireMock in `dev`/`test`, inclusi endpoint, fixture e limiti dei gate T-08/T-16, vedi le guide [GitLab](docs/wiremock-gitlab.md) e [Jira](docs/wiremock-jira.md). F1-T06 prevede l’integrazione degli adapter con i mapping: la presenza di questi ultimi non prova che il servizio sia già disponibile.
 
 ### Fallback
 

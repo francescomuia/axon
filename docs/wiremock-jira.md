@@ -2,11 +2,11 @@
 
 ## Scopo e confini
 
-Jira Cloud non è raggiungibile in modo affidabile dalle workstation di sviluppo e i flussi foreground Jira 3LO sono subordinati al gate **T-08** (non superato). In `axon-integrations`, WireMock simula **le API HTTP upstream Jira Cloud** per i test del client/adapter e, se utile, per un profilo locale esplicitamente selezionato. I mapping e i dati di esempio sotto sono una specifica di lavoro: non implicano che WireMock o l'adapter siano già implementati.
+Jira Cloud non è raggiungibile in modo affidabile dalle workstation di sviluppo e i flussi foreground Jira 3LO sono subordinati al gate **T-08** (non superato). In `axon-integrations`, l’adapter HTTP di `JiraPort` usa WireMock in `dev`/`test` per simulare **le API HTTP upstream Jira Cloud**, senza stub Java separati. I mapping da soli non costituiscono un adapter funzionante: avvio di WireMock, configurazione URL e implementazione della porta vanno verificati.
 
 Il servizio Axon espone contratti distinti sotto `/integrations/v1/jira/...` (es. `POST /integrations/v1/jira/validate-jql`, §5.9 del [design](progettazione-tecnica-mvp.md#59-contratti-requestresponse-integrations)). **Non** configurare questi percorsi Axon come endpoint Jira upstream in WireMock. L'autorizzazione Axon (JWT utente, membership macro-app, ruolo) è responsabilità di Axon, non dei mapping Jira.
 
-Il gate **T-08 resta aperto**: stub e test locali HTTP non abilitano né sostituiscono la verifica end-to-end 3LO, il callback, la custodia/refresh/revoca token e la lettura live. Nessuna credenziale reale, token reale, URL di tenant reale o dato sensibile nei mapping o nei log; usare solo valori fittizi. Niente fallback silenzioso a WireMock o stub in `prod` e nessuna rete esterna nei test. L'integrazione live si verifica dal runtime applicativo dopo il gate.
+Il gate **T-08 resta aperto**: simulazioni e test locali HTTP non abilitano né sostituiscono la verifica end-to-end 3LO, il callback, la custodia/refresh/revoca token 3LO e la ricerca foreground live. La validazione JQL e la ricerca background usano invece il token tecnico della macro-app, secondo il design. Nessuna credenziale reale, token reale, URL di tenant reale o dato sensibile nei mapping o nei log; usare solo valori fittizi. Niente fallback silenzioso a WireMock o mock in `prod` e nessuna rete esterna nei test. L'integrazione live si verifica dal runtime applicativo dopo il gate.
 
 ## Endpoint da simulare
 
@@ -139,4 +139,4 @@ Esempio risposta `200` senza risultati:
 
 Mettere mapping e fixture nel repository `axon-integrations`, con istruzioni per avvio, scelta del profilo/URL locale e arresto. Usare una porta dinamica nei test o una porta locale configurabile; non pubblicare WireMock in produzione. La versione WireMock e la modalità di esecuzione (processo o container) sono scelte implementative da fissare e verificare per la toolchain del progetto; non sono ancora pinnate qui.
 
-La specifica è verificabile quando i test sono ripetibili senza rete esterna, gli scenari sopra sono coperti secondo gli endpoint effettivamente usati, gli stub/mock restano disponibili e la matrice profili/avvio è documentata. I test WireMock verificano solo il contratto simulato; disponibilità, permessi, paginazione, comportamento reale Jira Cloud e flussi 3LO richiedono collaudo dall'ambiente applicativo dopo T-08.
+La specifica è verificabile quando i test sono ripetibili senza rete esterna, gli scenari sopra sono coperti secondo gli endpoint effettivamente usati, gli adapter delle porte sono configurati verso WireMock in `dev`/`test` e la matrice profili/avvio è documentata. I test WireMock verificano solo il contratto simulato; disponibilità, permessi, paginazione, comportamento reale Jira Cloud e flussi 3LO richiedono collaudo dall'ambiente applicativo dopo T-08.

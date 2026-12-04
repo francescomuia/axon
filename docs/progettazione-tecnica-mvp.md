@@ -1088,7 +1088,7 @@ Un'alternativa con `TEAM_LEADER` soltanto come realm role globale non è la dire
 ### 6.2 GitLab
 
 - OAuth utente PKCE e lettura tag sono stati verificati dall'utente; il runtime Quarkus chiama GitLab dal cluster, non dalla workstation locale.
-- In locale il client GitLab è sostituito da un adapter simulato. F1-T06 usa inoltre WireMock per simulare le API GitLab upstream nei test HTTP; endpoint, fixture, scenari e limiti sono specificati in [`wiremock-gitlab.md`](wiremock-gitlab.md). Lo stub SPI resta disponibile e T-16 resta un gate per il flusso live.
+- In locale gli adapter HTTP GitLab e Jira chiamano WireMock con fixture fittizie nei profili `dev`/`test`; non sono richiesti stub Java separati. Endpoint, fixture e scenari sono in [`wiremock-gitlab.md`](wiremock-gitlab.md) e [`wiremock-jira.md`](wiremock-jira.md). Nessun fallback a mock in produzione; T-08 e T-16 restano gate per i rispettivi flussi live.
 - Se GitLab non è configurato o raggiungibile, l'inserimento manuale dei tag è ammesso e l'origine è registrata e mostrata.
 #### Custodia del token delegato — decisione raccolta
 
