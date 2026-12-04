@@ -144,6 +144,10 @@ Per usare istanze esterne invece dei Dev Services, disabilitare globalmente o pe
 
 Con Dev Services disabilitati è necessario fornire la configurazione esplicita dei servizi esterni (URL datasource, OIDC/Keycloak, SMTP/Mailpit o equivalente), tipicamente via variabili d’ambiente o profilo locale non versionato.
 
+### Simulazione GitLab
+
+Per gli stub locali e i test HTTP con WireMock, inclusi gli endpoint GitLab da simulare e i limiti del gate T-16, vedi [Simulazione GitLab con WireMock](docs/wiremock-gitlab.md). La guida descrive il lavoro previsto da F1-T06, non un servizio già disponibile.
+
 ### Fallback
 
 L’opzione primaria di sviluppo locale è **Quarkus Dev Services** (T-28/F1-T05). Il fallback compose è previsto solo se la modalità shared Keycloak Dev Services risulta inefficace o non praticabile nell’ambiente di lavoro.

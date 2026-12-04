@@ -58,10 +58,10 @@ Convenzione: ogni task elenca **Sotto-task** in ordine consigliato; gli id `Fn-T
 - **Dipende da:** F1-T02, F1-T03. **Stima:** M.
 
 ### F1-T06 — Adapter simulati per sviluppo e test
-- **F1-T06.1** In `axon-integrations`: definire le porte SPI `GitLabPort` (lettura progetti/tag), `JiraPort` (validazione JQL, ricerca), `MailPort` (invio) come interfacce del dominio; nessuna implementazione HTTP in questa fase per il dominio di dominio.
+- **F1-T06.1** In `axon-integrations`: definire le porte SPI `GitLabPort` (lettura progetti/tag), `JiraPort` (validazione JQL, ricerca), `MailPort` (invio) come interfacce del dominio; nessuna implementazione HTTP live in questa fase; un client HTTP isolato nei test può chiamare WireMock senza attivare l’integrazione live.
 - **F1-T06.2** Profilo `dev`/`test`: implementazioni stub deterministiche — GitLab: elenco progetti/tag finto (2–3 fixture); Jira `validate-jql`: sempre `valid: true` (esito positivo) o error configurabile via env (`axon.integrations.stub.validate-jql=valid|invalid|unavailable`) per esercire i percorsi UI; ricerca incident: lista vuota o fixture; MailPort in dev → mailer/Mailpit (invio reale locale).
 - **F1-T06.3** Profilo `prod`: all'avvio verificare le configurazioni obbligatorie (endpoint GitLab/Jira/SMTP + credenziali via env/Secret); se mancanti → **errore esplicito di avvio** (fail-fast), nessun fallback silenzioso.
-- **F1-T06.4** Test: nessun accesso a rete esterna; usare gli stub o WireMock (solo se necessario); documentare la matrice adapter per profilo nel README.
+- **F1-T06.4** Test: nessun accesso a rete esterna; predisporre WireMock per simulare le API HTTP upstream GitLab e testare il client/adapter senza sostituire gli stub SPI. Coprire tag, progetti se usati, paginazione, codifica path, autenticazione fittizia ed errori; endpoint e criteri in [`docs/wiremock-gitlab.md`](../../wiremock-gitlab.md). Documentare avvio, fixture e matrice adapter per profilo nel README di `axon-integrations`. Nessuna attivazione live/callback OAuth prima del gate T-16; nessun fallback a mock in `prod`.
 - **F1-T06.5** Il token tecnico Jira in dev: **non** configurare token reali; il flusso token tecnico (§5.9) si testa in ambiente applicativo (constraint §2).
 - **Dipende da:** F1-T02. **Stima:** M.
 
