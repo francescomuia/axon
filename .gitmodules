@@ -1,6 +1,3 @@
-[submodule "axon-poc"]
-	path = axon-poc
-	url = git@github.com:francescomuia/axon-poc.git
 [submodule "axon-catalog"]
 	path = axon-catalog
 	url = git@github.com:francescomuia/axon-catalog.git
