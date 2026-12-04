@@ -50,7 +50,6 @@ Il progetto adotta un'architettura modulare gestita tramite Git Submodules. La m
 | **`axon-integrations`** | `axon-integrations/` | Backend Service | Adapter verso servizi esterni: Jira (token tecnico background, validazione JQL, reminder), GitLab (lettura tag live), SMTP/Mailpit per le email. Nessuna logica di dominio. | PostgreSQL, schema dedicato (`axon_integrations`) |
 | **`axon-release`** | `axon-release/` | Backend Service | Dominio Release: creazione/dettaglio/modifica, snapshot componenti e tag, SemVer, base e confronto on-read, target/promozioni, completamento. Non avvia pipeline né deployment (A-08). | PostgreSQL, schema dedicato (`axon_release`) |
 | **`axon-common`** | `axon-common/` | Shared Library | Dipendenze build-time condivise: sicurezza (mapping ruoli, filtro Problem Details RFC 9457 con `correlationId`), logging strutturato. **Niente DTO né contratti di dominio condivisi**, niente logica di business. | N/D |
-| **`axon-poc`** | `axon-poc/` | PoC | Proof-of-concept locale sul broker (candidato RabbitMQ); non è parte del prodotto né delle release applicative. | N/D |
 
 *(Nota: Il repository di radice funge da **orchestratore/superproject**, gestendo la coerenza delle versioni tra i vari moduli).*
 
@@ -64,7 +63,6 @@ Tutti i comandi vanno eseguiti dalla directory del repository indicato. I tempi 
 | **`axon-release`** | `./mvnw clean package -DskipTests` | `./mvnw test` | Non configurato | build ~10 s; test ~6 s |
 | **`axon-integrations`** | `./mvnw clean package -DskipTests` | `./mvnw test` | Non configurato | build ~10 s; test ~6 s |
 | **`axon-common`** | `./mvnw clean install -DskipTests` | `./mvnw test` | Non configurato | build ~2 s; test ~2 s |
-| **`axon-poc`** | `./mvnw clean package -DskipTests` | `./mvnw test` | Non configurato | build ~10 s; test ~5 s |
 | **`axon-web`** | `npm run build` | `npm test -- --watch=false` | `npm run lint` | build ~3 s; test ~3 s; lint ~1 s |
 
 Note:
@@ -83,7 +81,7 @@ Note:
 | `axon-web` | 4200 | <http://localhost:4200> | `npm start` |
 
 > [!NOTE]
-> La mappa è una convenzione di sviluppo. I backend non hanno ancora `quarkus.http.port` nei rispettivi `application.properties`: per release e integrations la porta diversa da 8080 è ottenuta con l'override indicato. `axon-poc` non fa parte della mappa; se avviato insieme agli altri servizi, usare un override, ad esempio `-Dquarkus.http.port=8083`. In dev mode il Dev UI è disponibile su `http://localhost:<porta>/q/dev/`.
+> La mappa è una convenzione di sviluppo. I backend non hanno ancora `quarkus.http.port` nei rispettivi `application.properties`: per release e integrations la porta diversa da 8080 è ottenuta con l'override indicato. In dev mode il Dev UI è disponibile su `http://localhost:<porta>/q/dev/`.
 
 ## Troubleshooting
 
