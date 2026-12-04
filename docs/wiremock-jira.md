@@ -16,7 +16,7 @@ L'autenticazione upstream va simulata: usare un token OAuth/Bearer fittizio nell
 
 | Priorità | Metodo e percorso upstream | Parametri / body (OpenAPI v3) | Risposte OpenAPI v3 | Scopo e comportamento da simulare |
 |---|---|---|---|---|
-| MVP | `POST /rest/api/3/jql/parse` | Query `validation` **required** (`strict` default, `warn`, `none`). Body `application/json` `JqlQueriesToParse` **required**: `queries: string[]` (min 1) | `200` `ParsedJqlQueries`; `400` `ErrorCollection`; `401` | Validazione/parsing JQL nel contesto dell'utente autenticato. Con `strict`, errori di validazione devono emergere come errori della query parsata; con input malformato della richiesta rispondere `400`. Non usare questo mock per asserire autorizzazioni Jira reali. |
+| MVP | `POST /rest/api/3/jql/parse` | Query `validation` **required** (`strict` default, `warn`, `none`). Body `application/json` `JqlQueriesToParse` **required**: `queries: string[]` (obbligatorio; ogni stringa min 1 carattere) | `200` `ParsedJqlQueries`; `400` `ErrorCollection`; `401` | Validazione/parsing JQL nel contesto dell'utente autenticato. Con `strict`, errori di validazione devono emergere come errori della query parsata; con input malformato della richiesta rispondere `400`. Non usare questo mock per asserire autorizzazioni Jira reali. |
 | MVP | `POST /rest/api/3/search/jql` | Body `application/json` `SearchAndReconcileRequestBean` (campi usati: `jql`, `maxResults`, `nextPageToken`, `fields`, `expand`, `properties`, `fieldsByKeys`, `reconcileIssues`, `includeArchivedProjects`) | `200` `SearchAndReconcileResults`; `400`; `401` | Ricerca issue con JQL (enhanced search). Restituire `issues`, `isLast`/`nextPageToken` coerenti con paginazione. Usare per i test del client di ricerca; non confondere risultato vuoto con errore upstream. |
 | MVP | `GET /rest/api/3/search/jql` | Query opzionali: `jql`, `nextPageToken`, `maxResults`, `fields[]`, `expand`, `properties[]`, `fieldsByKeys`, `failFast`, `reconcileIssues[]`, `includeArchivedProjects` | `200` `SearchAndReconcileResults`; `400`; `401` | Variante GET della enhanced search. Stesso contratto logico della POST; utile se l'adapter usa GET per query brevi. |
 | Opzionale | `POST /rest/api/3/search/approximate-count` | Body `application/json` `JQLCountRequestBean` | `200`; `400`; `401` | Conteggio stimato issue per JQL bounded. Includere solo se l'adapter lo usa. |
@@ -40,44 +40,21 @@ Esempio richiesta (`validation=strict`):
 }
 ```
 
-Esempio risposta `200` conforme a `ParsedJqlQueries` (campo required: `queries`; ogni `ParsedJqlQuery` richiede `query`):
+Esempio minimale di risposta `200` conforme a `ParsedJqlQueries` (campo required: `queries`; ogni `ParsedJqlQuery` richiede `query`):
 
 ```json
 {
   "queries": [
     {
       "query": "project = AXON AND status = Open ORDER BY created DESC",
-      "structure": {
-        "where": {
-          "type": "compound",
-          "operator": "and",
-          "clauses": [
-            {
-              "type": "field",
-              "field": "project",
-              "operator": "=",
-              "operand": { "type": "value", "value": "AXON" }
-            },
-            {
-              "type": "field",
-              "field": "status",
-              "operator": "=",
-              "operand": { "type": "value", "value": "Open" }
-            }
-          ]
-        },
-        "orderBy": {
-          "fields": [
-            { "field": "created", "direction": "desc" }
-          ]
-        }
-      },
       "errors": [],
       "warnings": []
     }
   ]
 }
 ```
+
+La fixture omette `structure`, che non è obbligatoria nello schema: è adatta ai test che consumano solo `query` ed errori, non prova il parsing dell'albero JQL. La specifica inclusa combina `additionalProperties: false` e `anyOf` in `JqlQueryClause`, creando un conflitto nella validazione delle clausole annidate. Se l'adapter consumerà `structure`, verificare le risposte reali e questa incompatibilità prima di dichiarare conforme una fixture con l'albero; non modificare silenziosamente lo schema di riferimento.
 
 Esempio risposta `200` per JQL invalida (con `validation=strict` o `warn`, a seconda del caso simulato; mantenere coerenza con il parametro):
 
@@ -141,7 +118,7 @@ Esempio risposta `200` senza risultati:
 
 - **Parse JQL valido**: `200` con `queries[].errors` assente o vuoto e `query` presente; verificare che la JQL inviata sia riflessa correttamente.
 - **Parse JQL invalido**: `200` con errori di parsing/validazione nella query, oppure comportamento coerente con `validation` (`strict`/`warn`/`none`); non confondere con errore di trasporto.
-- **Parse richiesta invalida**: `400` per body malformato, `queries` mancante/vuoto o parametri non validi, come da OpenAPI.
+- **Parse richiesta invalida**: simulare `400` per richieste invalide, ad esempio body malformato, `queries` mancante o parametri non validi. La spec dichiara `400` per richiesta invalida e richiede `queries`, ma non specifica un codice per ogni caso. Un array `queries` vuoto è un caso difensivo da verificare sull’istanza: lo schema usa `minLength` sull’array, non `minItems`, quindi non dimostra il divieto di array vuoti.
 - **Search JQL con risultati**: `200` con `issues` non vuoti; verificare mapping dei campi richiesti.
 - **Search JQL senza risultati**: `200` con `issues: []` e `isLast: true`; non trattare come errore.
 - **Paginazione search**: se non `isLast`, simulare `nextPageToken` e pagina successiva coerente; verificare che il client non si fermi alla prima pagina.
