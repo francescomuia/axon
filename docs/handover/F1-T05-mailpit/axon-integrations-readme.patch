@@ -1,0 +1,11 @@
+--- a/README.md
++++ b/README.md
+@@ -36,7 +36,7 @@
+ 
+ ## Mailpit (SMTP di sviluppo)
+ 
+-In dev mode, l’UI Mailpit è disponibile su <http://localhost:8080/q/mailpit/>.
++In dev mode, l’UI Mailpit è disponibile su <http://localhost:8082/q/mailpit/>. Se la porta HTTP del servizio viene modificata, usare la porta effettiva di `axon-integrations`.
+ 
+ ## Confine del servizio (§3.1)
+ 

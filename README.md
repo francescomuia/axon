@@ -109,10 +109,10 @@ In dev mode Quarkus Dev Services avvia automaticamente i servizi di supporto nec
 | `axon-integrations` | 8082 | <http://localhost:8082> | `./mvnw quarkus:dev -Dquarkus.http.port=8082` |
 | `axon-web` | 4200 | <http://localhost:4200> | `npm start` |
 | Keycloak Dev Services | 8180 | <http://localhost:8180> | Realm `axon`, condiviso tra i backend in dev |
-| Mailpit UI (`axon-integrations`) | 8080* | <http://localhost:8080/q/mailpit/> | *Disponibile sulla porta HTTP del servizio che avvia Mailpit; con la mappa convenzionale usare `axon-integrations` su 8082: <http://localhost:8082/q/mailpit/> |
+| Mailpit UI (`axon-integrations`) | 8082 | <http://localhost:8082/q/mailpit/> | Disponibile sulla porta HTTP di `axon-integrations` in dev mode |
 
 > [!NOTE]
-> La mappa è una convenzione di sviluppo. I backend non hanno ancora `quarkus.http.port` nei rispettivi `application.properties`: per release e integrations la porta diversa da 8080 è ottenuta con l'override indicato. In dev mode il Dev UI Quarkus è disponibile su `http://localhost:<porta>/q/dev/`. Se `axon-integrations` viene avviato su una porta diversa, l’UI Mailpit segue la porta HTTP effettiva del servizio (`/q/mailpit/`).
+> Le porte HTTP sono configurate nei rispettivi `application.properties` e possono essere sovrascritte all’avvio. In dev mode il Dev UI Quarkus è disponibile su `http://localhost:<porta>/q/dev/`. Se `axon-integrations` viene avviato su una porta diversa, l’UI Mailpit segue la porta HTTP effettiva del servizio (`/q/mailpit/`).
 
 ### Reset
 
