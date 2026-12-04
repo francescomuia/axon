@@ -12,7 +12,15 @@ Il gate **T-08 resta aperto**: stub e test locali HTTP non abilitano né sostitu
 
 Riferimento: OpenAPI Jira Cloud REST API v3 (`openapi: 3.0.1`), file `swagger-v3.v3.json` pubblicato da Atlassian; copia nel repository: [`jira-cloud-swagger-v3.json`](jira-cloud-swagger-v3.json). Riferimenti documentali: [Jira Cloud REST API v3](https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/), [JQL](https://confluence.atlassian.com/x/egORLQ), [Search for issues using JQL enhanced search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-jql-get).
 
-L'autenticazione upstream va simulata: usare un token OAuth/Bearer fittizio nell'header `Authorization: Bearer ...`, mai credenziali reali, API token reali o secret nei fixture/log.
+### Autenticazione simulata
+
+Il mock verifica l'header inviato dall'adapter e restituisce risposte controllate; **non** verifica credenziali, scope o permessi Jira reali. Non presumere che tutte le chiamate usino lo stesso meccanismo:
+
+- **Foreground 3LO:** nei test del client simulare `Authorization: Bearer <valore-fittizio>`. La chiamata e la lettura live restano subordinate a T-08; il mock non supera il gate.
+- **Validazione JQL e ricerca background:** usare il token tecnico della macro-app, simulando nel test il formato che verrà scelto per l'adapter. Il meccanismo effettivo non è ancora fissato: se sarà Basic, usare esclusivamente username e token fittizi; non assumere Bearer.
+- Configurare scenari distinti per header atteso, assente e credenziale simulata errata, associando risposte controllate (ad esempio `401` per l'errore di autenticazione); questa è una **policy del mock**, non una garanzia sui permessi o sul comportamento dell'endpoint reale.
+
+Nessuna credenziale reale, token o secret in fixture, mapping, immagini o log. Evitare che l'header `Authorization` compaia nei log e nei report; proteggere anche il request journal di WireMock, che può conservare richieste complete. Se non è possibile escludere l'header, disattivare il journal oppure limitarne l'accesso e cancellarlo a fine test. Usare comunque solo valori fittizi, senza stamparli.
 
 | Priorità | Metodo e percorso upstream | Parametri / body (OpenAPI v3) | Risposte OpenAPI v3 | Scopo e comportamento da simulare |
 |---|---|---|---|---|
@@ -124,7 +132,7 @@ Esempio risposta `200` senza risultati:
 - **Paginazione search**: se non `isLast`, simulare `nextPageToken` e pagina successiva coerente; verificare che il client non si fermi alla prima pagina.
 - **Risposte dichiarate da OpenAPI**: `POST /jql/parse` → `200`, `400`, `401`; `GET|POST /search/jql` → `200`, `400`, `401`; `POST /search/approximate-count` → `200`, `400`, `401`; `POST /jql/match` → `200`, `400`.
 - **Casi difensivi non dichiarati nell'OpenAPI per questi endpoint** (etichettare come tali): `403`, `404`, `429` (eventuale `Retry-After`), `500`/`503`, timeout tramite ritardo WireMock, JSON malformato/corpo inatteso. Devono produrre errori espliciti, mai convertiti in lista vuota o "JQL valida".
-- **Autenticazione simulata**: verificare presenza dell'header `Authorization: Bearer ...` fittizio nelle richieste del client, senza stamparlo nei log; evitare qualsiasi token reale in fixture, test, immagini e repository.
+- **Autenticazione simulata**: verificare il formato dell’header per ciascun flusso come descritto sopra, più i casi assente/errato; nessuna credenziale reale e nessun header di autorizzazione nei log o nei report.
 - **Coerenza Axon**: errori/indisponibilità upstream non devono essere mappati a `valid: false` nel contratto Axon `POST /integrations/v1/jira/validate-jql`; il mapping Axon deve distinguere esito di validazione da errore upstream (502/503/504 secondo §5.8/§5.9).
 
 ## Organizzazione e accettazione
