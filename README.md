@@ -71,17 +71,85 @@ Note:
 - **Test backend:** i moduli sono ancora privi di test; la suite crescerà con l'implementazione. Per la verifica completa usare `./mvnw clean verify`; gli integration test restano disattivati di default da `skipITs=true` e si abilitano con `-DskipITs=false`.
 - **Web:** eseguire `npm ci` una volta (o dopo modifiche a `package-lock.json`) prima della prima build. `npm test` entra in watch mode quando eseguito in un terminale interattivo; in CI usare `--watch=false`.
 
-### Porte di sviluppo
+## Ambiente locale
 
-| Servizio | Porta | URL locale | Avvio |
+### Avvio
+
+Prerequisiti: Java 21, Maven wrapper (`./mvnw`), Node 22 per `axon-web`, container runtime compatibile con Quarkus Dev Services/Testcontainers (Docker o Podman) attivo e raggiungibile.
+
+Avviare i backend dalla directory del rispettivo modulo:
+
+```bash
+# axon-catalog (porta 8080)
+cd axon-catalog && ./mvnw quarkus:dev
+
+# axon-release (porta 8081)
+cd axon-release && ./mvnw quarkus:dev -Dquarkus.http.port=8081
+
+# axon-integrations (porta 8082)
+cd axon-integrations && ./mvnw quarkus:dev -Dquarkus.http.port=8082
+```
+
+Avviare il frontend:
+
+```bash
+cd axon-web
+npm ci        # prima volta, o dopo modifiche a package-lock.json
+npm start     # http://localhost:4200
+```
+
+In dev mode Quarkus Dev Services avvia automaticamente i servizi di supporto necessari (PostgreSQL per servizio, Keycloak condiviso, Mailpit per `axon-integrations`). I servizi backend condividono lo stesso Keycloak Dev Services sul realm `axon`, importato da `src/main/resources/dev/realm-axon.json` in ogni modulo Quarkus (creato in F1-T05.3).
+
+### Porte
+
+| Servizio / UI | Porta | URL locale | Note |
 | :--- | ---: | :--- | :--- |
 | `axon-catalog` | 8080 | <http://localhost:8080> | `./mvnw quarkus:dev` |
 | `axon-release` | 8081 | <http://localhost:8081> | `./mvnw quarkus:dev -Dquarkus.http.port=8081` |
 | `axon-integrations` | 8082 | <http://localhost:8082> | `./mvnw quarkus:dev -Dquarkus.http.port=8082` |
 | `axon-web` | 4200 | <http://localhost:4200> | `npm start` |
+| Keycloak Dev Services | 8180 | <http://localhost:8180> | Realm `axon`, condiviso tra i backend in dev |
+| Mailpit UI (`axon-integrations`) | 8080* | <http://localhost:8080/q/mailpit/> | *Disponibile sulla porta HTTP del servizio che avvia Mailpit; con la mappa convenzionale usare `axon-integrations` su 8082: <http://localhost:8082/q/mailpit/> |
 
 > [!NOTE]
-> La mappa è una convenzione di sviluppo. I backend non hanno ancora `quarkus.http.port` nei rispettivi `application.properties`: per release e integrations la porta diversa da 8080 è ottenuta con l'override indicato. In dev mode il Dev UI è disponibile su `http://localhost:<porta>/q/dev/`.
+> La mappa è una convenzione di sviluppo. I backend non hanno ancora `quarkus.http.port` nei rispettivi `application.properties`: per release e integrations la porta diversa da 8080 è ottenuta con l'override indicato. In dev mode il Dev UI Quarkus è disponibile su `http://localhost:<porta>/q/dev/`. Se `axon-integrations` viene avviato su una porta diversa, l’UI Mailpit segue la porta HTTP effettiva del servizio (`/q/mailpit/`).
+
+### Reset
+
+- **PostgreSQL Dev Services:** i dati sono effimeri. Il reset si ottiene fermando il processo `quarkus:dev` e riavviandolo; per un reset completo rimuovere anche i container/volumi Dev Services creati da Quarkus/Testcontainers.
+- **Keycloak Dev Services:** essendo condiviso e importato da `realm-axon.json`, il reset si ottiene riavviando il Dev Service Keycloak (o rimuovendo il relativo container) e rilanciando i backend.
+- **Mailpit:** i messaggi sono effimeri nel container Dev Services; si azzerano con il riavvio del servizio Dev Services.
+
+Esempio di pulizia container Dev Services (valutare prima i container in esecuzione):
+
+```bash
+docker ps --filter label=org.testcontainers=true
+# oppure con Podman:
+podman ps --filter label=org.testcontainers=true
+```
+
+### Dev Services disabilitati (`devservices=false`)
+
+Per usare istanze esterne invece dei Dev Services, disabilitare globalmente o per estensione:
+
+```bash
+# Disabilita tutti i Dev Services
+./mvnw quarkus:dev -Dquarkus.devservices.enabled=false
+
+# Oppure solo datasource / keycloak / mailer
+./mvnw quarkus:dev \
+  -Dquarkus.datasource.devservices.enabled=false \
+  -Dquarkus.keycloak.devservices.enabled=false
+```
+
+Con Dev Services disabilitati è necessario fornire la configurazione esplicita dei servizi esterni (URL datasource, OIDC/Keycloak, SMTP/Mailpit o equivalente), tipicamente via variabili d’ambiente o profilo locale non versionato.
+
+### Fallback
+
+L’opzione primaria di sviluppo locale è **Quarkus Dev Services** (T-28/F1-T05). Il fallback compose è previsto solo se la modalità shared Keycloak Dev Services risulta inefficace o non praticabile nell’ambiente di lavoro.
+
+- **Stato attuale:** nessun `compose.yaml` di fallback è presente nel repository; usare Dev Services come default.
+- **Se serve il fallback:** creare un compose dedicato (non ad-hoc) con PostgreSQL per servizio e Keycloak con import del realm `axon` (`src/main/resources/dev/realm-axon.json` o copia di riferimento), documentando porte, credenziali dev-only e variabili di connessione. Attivarlo insieme a `quarkus.devservices.enabled=false` o ai flag per-estensione sopra indicati.
 
 ## Troubleshooting
 
