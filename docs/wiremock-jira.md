@@ -25,8 +25,8 @@ Nessuna credenziale reale, token o secret in fixture, mapping, immagini o log. E
 | Priorità | Metodo e percorso upstream | Parametri / body (OpenAPI v3) | Risposte OpenAPI v3 | Scopo e comportamento da simulare |
 |---|---|---|---|---|
 | MVP | `POST /rest/api/3/jql/parse` | Query `validation` **required** (`strict` default, `warn`, `none`). Body `application/json` `JqlQueriesToParse` **required**: `queries: string[]` (obbligatorio; ogni stringa min 1 carattere) | `200` `ParsedJqlQueries`; `400` `ErrorCollection`; `401` | Validazione/parsing JQL nel contesto dell'utente autenticato. Con `strict`, errori di validazione devono emergere come errori della query parsata; con input malformato della richiesta rispondere `400`. Non usare questo mock per asserire autorizzazioni Jira reali. |
-| MVP | `POST /rest/api/3/search/jql` | Body `application/json` `SearchAndReconcileRequestBean` (campi usati: `jql`, `maxResults`, `nextPageToken`, `fields`, `expand`, `properties`, `fieldsByKeys`, `reconcileIssues`, `includeArchivedProjects`) | `200` `SearchAndReconcileResults`; `400`; `401` | Ricerca issue con JQL (enhanced search). Restituire `issues`, `isLast`/`nextPageToken` coerenti con paginazione. Usare per i test del client di ricerca; non confondere risultato vuoto con errore upstream. |
-| MVP | `GET /rest/api/3/search/jql` | Query opzionali: `jql`, `nextPageToken`, `maxResults`, `fields[]`, `expand`, `properties[]`, `fieldsByKeys`, `failFast`, `reconcileIssues[]`, `includeArchivedProjects` | `200` `SearchAndReconcileResults`; `400`; `401` | Variante GET della enhanced search. Stesso contratto logico della POST; utile se l'adapter usa GET per query brevi. |
+| MVP | `POST /rest/api/3/search/jql` | Body `application/json` `SearchAndReconcileRequest` (campi usati: `jql`, `maxResults`, `nextPageToken`, `fields`, `expand`, `properties`, `fieldsByKeys`, `reconcileIssues`, `includeArchivedProjects`) | `200` `SearchAndReconcileResultsDto`; `400`; `401` | Ricerca issue con JQL (enhanced search). Restituire `issues`, `isLast`/`nextPageToken` coerenti con paginazione. Usare per i test del client di ricerca; non confondere risultato vuoto con errore upstream. |
+| MVP | `GET /rest/api/3/search/jql` | Query opzionali: `jql`, `nextPageToken`, `maxResults`, `fields[]`, `expand`, `properties[]`, `fieldsByKeys`, `failFast`, `reconcileIssues[]`, `includeArchivedProjects` | `200` `SearchAndReconcileResultsDto`; `400`; `401` | Variante GET della enhanced search. Stesso contratto logico della POST; utile se l'adapter usa GET per query brevi. |
 | Opzionale | `POST /rest/api/3/search/approximate-count` | Body `application/json` `JQLCountRequestBean` | `200`; `400`; `401` | Conteggio stimato issue per JQL bounded. Includere solo se l'adapter lo usa. |
 | Opzionale | `POST /rest/api/3/jql/match` | Body `application/json` `IssuesAndJQLQueries` | `200`; `400` | Verifica match issue/JQL (max 50 issue, 10 query). Non è validazione sintattica; includere solo se necessario. |
 
@@ -91,7 +91,7 @@ Esempio richiesta:
 }
 ```
 
-Esempio risposta `200` conforme a `SearchAndReconcileResults` (campi tipici: `issues`, `isLast`; `nextPageToken` presente se non ultima pagina):
+Esempio risposta `200` conforme a `SearchAndReconcileResultsDto` (campi tipici: `issues`, `isLast`; `nextPageToken` presente se non ultima pagina):
 
 ```json
 {
