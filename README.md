@@ -114,6 +114,13 @@ submodule.
    esaustiva e non sostituisce la revisione visiva. Non committare né pushare
    credenziali reali, anche se il controllo non le rileva.
 
+### CI e deploy
+
+Attualmente non è prevista alcuna CI remota: i controlli descritti sopra sono
+locali. L'eventuale introduzione di una CI limitata a build e test richiede una
+decisione separata con i sistemisti. **Non è consentito alcun deploy automatico
+dal repository.**
+
 ## Ambiente locale
 
 ### Avvio
