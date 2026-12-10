@@ -21,8 +21,8 @@ schemi o i Secret dell'ambiente applicativo.
   (`itga`/`itgu`), rispettivamente identità di migrazione e applicativa.
 - [ ] Verificare che le identità applicative non abbiano DDL o accesso agli
   schemi altrui, che l'identità di migrazione disponga dei privilegi necessari e
-  che search path e grant sugli oggetti siano corretti. Le verifiche puntuali e
-  il relativo script di sola lettura sono oggetto di **F2-T07.2**.
+  che search path e grant sugli oggetti siano corretti. Eseguire e interpretare
+  con i DBA il [report di verifica](#report-di-verifica-postgresql-f2-t072).
 - [ ] Con i sistemisti verificare che credenziali applicative e di migrazione
   provengano da **due Secret Kubernetes distinti**, correttamente associati ai
   servizi; verificare anche URL JDBC e configurazione dello schema senza
@@ -30,6 +30,44 @@ schemi o i Secret dell'ambiente applicativo.
 - [ ] Concordare chi applica la baseline: DBA oppure servizio delegato; evitare
   esecuzioni non coordinate. Verificare che il database sia quello previsto e
   che l'identità Liquibase sia distinta da quella applicativa.
+
+### Report di verifica PostgreSQL (F2-T07.2)
+
+Lo script [`scripts/verifica-privilegi-db.sql`](../scripts/verifica-privilegi-db.sql)
+produce un report in una transazione di sola lettura; non modifica grant od
+oggetti. Eseguirlo dalla root dell'ombrello con `psql`, collegandosi al database
+applicativo concordato tramite configurazione di connessione già predisposta
+con i DBA, senza inserire password nella riga di comando o nei log:
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -f scripts/verifica-privilegi-db.sql
+```
+
+`psql` usa i parametri di connessione dell'ambiente o altri meccanismi
+configurati separatamente. Verificare nel primo risultato che database e utente
+siano quelli attesi; i DBA devono autorizzare l'accesso ai metadati necessari.
+Eseguire solo sull'ambiente concordato, non sui Dev Services separati.
+
+Con i DBA esaminare schemi e owner, ruoli e membership, configurazioni
+`search_path`, privilegi effettivi su schemi, tabelle e sequenze. Per le utenze
+applicative, `CREATE` sul proprio schema e privilegi su schemi altrui sono
+segnali da approfondire; verificare anche eventuali privilegi sugli oggetti
+altrui e che i grant sul proprio schema siano limitati al necessario. Assenza
+di righe sugli oggetti può semplicemente significare che non ne esistono ancora.
+
+Il report è **diagnostico, non un verdetto automatico né una verifica esaustiva**:
+non verifica ad esempio privilegi a livello di colonna, funzioni, default
+privileges, possibilità di `SET ROLE`, accessi tramite viste o funzioni, né
+permessi DDL derivanti da ownership e ruoli indiretti su tutti gli oggetti.
+Le membership elencate sono dirette; le funzioni PostgreSQL sui privilegi
+riportano i privilegi effettivi per il ruolo, inclusi quelli applicabili da
+`PUBLIC` e ruoli ereditati. Il `search_path` mostrato nella prima query è quello
+della sessione di controllo: le impostazioni per ruolo/database non dimostrano
+da sole quello effettivo in una connessione applicativa. Con i DBA verificare
+questi aspetti, gli oggetti futuri e le autorizzazioni richieste per Liquibase;
+segnalare eventuali anomalie senza correggerle con questo script. L'esito
+positivo del comando indica solo che le query sono state eseguite, non che i
+privilegi siano conformi.
 
 ## 2. Migrazioni e avvio dei servizi
 
