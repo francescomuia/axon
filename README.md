@@ -71,6 +71,49 @@ Note:
 - **Test backend:** i moduli sono ancora privi di test; la suite crescerà con l'implementazione. Per la verifica completa usare `./mvnw clean verify`; gli integration test restano disattivati di default da `skipITs=true` e si abilitano con `-DskipITs=false`.
 - **Web:** eseguire `npm ci` una volta (o dopo modifiche a `package-lock.json`) prima della prima build. `npm test` entra in watch mode quando eseguito in un terminale interattivo; in CI usare `--watch=false`.
 
+## Prima del push
+
+Eseguire questi controlli nel repository ombrello e in **ogni subrepository
+modificato**. Ogni repository ha il proprio indice e il proprio diff: il diff
+dell'ombrello mostra il cambio di gitlink, non il contenuto dei commit dei
+submodule.
+
+1. Controllare lo stato e il diff, inclusi i file nuovi. Prima di aggiungere un
+   file non tracciato, leggerne il contenuto; dopo `git add`, riesaminare il
+   diff staged:
+
+   ```bash
+   git status --short
+   git diff --check
+   git diff --cached --check
+   git diff
+   git diff --cached
+   ```
+
+2. Dalla root del repository ombrello, eseguire il quality gate e correggere
+   eventuali errori prima del push:
+
+   ```bash
+   ./scripts/verify.sh
+   ```
+
+3. Controllare visivamente il diff staged e i file nuovi per evitare credenziali,
+   token, chiavi o altri segreti. Come ulteriore ricerca **euristica**, eseguire
+   in ciascun repository interessato:
+
+   ```bash
+   git grep --cached -n -i -E '(password|secret|token|api[_-]?key)[[:space:]]*[:=]'
+   ```
+
+   Il comando cerca nei file presenti nell'indice, non solo nelle righe
+   modificate; l'assenza di corrispondenze produce exit code `1`. Esaminare i
+   risultati senza pubblicare eventuali valori sensibili in log condivisi.
+   Possono comparire falsi positivi, inclusi placeholder di sviluppo
+   esplicitamente fittizi e documentati, come quelli `dev-only`: considerarli
+   eccezioni solo dopo averne verificato valore e contesto. La ricerca non è
+   esaustiva e non sostituisce la revisione visiva. Non committare né pushare
+   credenziali reali, anche se il controllo non le rileva.
+
 ## Ambiente locale
 
 ### Avvio
