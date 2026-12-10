@@ -172,6 +172,28 @@ descritto nel [modello fisico](db-modello-fisico.md). Non rimuovere lock o
 modificare i registri Liquibase senza aver verificato che non vi siano
 migrazioni attive e senza coordinarsi con i DBA.
 
+### Lock Liquibase rimasto occupato
+
+Se un lock resta occupato dopo un errore o un'interruzione:
+
+1. Identificare servizio, ambiente, database, schema e tabella di lock Liquibase
+   effettivi; esaminare stato del lock e log senza esporre credenziali.
+2. Coinvolgere il DBA/on-call. Verificare che **nessuna migrazione sia attiva**
+   su alcuna replica o processo e coordinare la sospensione di nuovi avvii o
+   migrazioni prima di intervenire.
+3. Solo dopo la verifica, il DBA o un operatore autorizzato concorda e applica
+   lo sblocco: ad esempio `liquibase release-locks` con configurazione,
+   credenziali e schema corretti, oppure un intervento manuale motivato e
+   autorizzato secondo la procedura DBA. Il comando richiede un'installazione
+   Liquibase e una configurazione adatte: non è fornito automaticamente da
+   questa guida.
+4. Verificare che il lock risulti rilasciato, esaminare lo stato del changelog
+   e concordare il successivo tentativo di migrazione. Registrare l'intervento;
+   non alterare la cronologia per forzare il risultato.
+
+Questa è una guida di coordinamento, non un runbook operativo approvato: canale,
+responsabilità e dettagli di intervento restano da definire con DBA e sistemisti.
+
 ## Attività successive
 
 La [checklist di review nel README](../README.md#review-delle-migrazioni-database)
