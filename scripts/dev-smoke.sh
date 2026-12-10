@@ -68,7 +68,7 @@ done
 
 http_200() {
   local status
-  status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+  status=$(curl --silent --noproxy '*' --output /dev/null --write-out '%{http_code}' \
     --connect-timeout 1 --max-time 2 "$1") || return 1
   [[ "$status" == 200 ]]
 }
@@ -106,7 +106,8 @@ for i in "${!repos[@]}"; do
   echo "OK $repo: /q/health/ready su $port (HTTP 200)"
 done
 
+# ng serve può ascoltare su localhost IPv6 (::1), anziché su 127.0.0.1.
 # Il frontend deve essere già avviato: questo script non avvia ng serve.
-http_200 'http://127.0.0.1:4200/' || fail "frontend non raggiungibile su http://localhost:4200 con HTTP 200; avviare axon-web separatamente"
+http_200 'http://localhost:4200/' || fail "frontend non raggiungibile su http://localhost:4200 con HTTP 200; controllare l'indirizzo e la risposta di ng serve"
 echo "OK axon-web: http://localhost:4200/ (HTTP 200)"
 echo "Smoke di avvio completato. Autenticazione e controlli semantici non sono stati verificati."
