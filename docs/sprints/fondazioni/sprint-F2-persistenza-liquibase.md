@@ -29,7 +29,7 @@ Convenzione sotto-task: id `F2-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 - **F2-T03.1** `application.properties` dei tre servizi: `quarkus.datasource.db-kind=postgresql`; in `%prod`: `quarkus.datasource.username=${AXON_DB_USER}`, `quarkus.datasource.password=${AXON_DB_PASSWORD}`, `quarkus.datasource.jdbc.url=${AXON_DB_JDBC_URL}`; in `%dev`/`%test` nessuna URL (Dev Services, F1-T05).
 - **F2-T03.2** Health: `quarkus.datasource.health.enabled=true` ⇒ readiness non verde senza DB raggiungibile.
 - **F2-T03.3** Pool agroal: `quarkus.datasource.jdbc.max-size` proposta 16 iniziale (da rivedere con DBA/carico in fase di collaudo); `min-size=0`; timeout acquire default — annotare ogni deviazione.
-- **F2-T03.4** Verifica locale manuale: con il container PostgreSQL fermo i servizi partono ma readiness=false (`/q/health/ready` ⇒ 503) con messaggio pulito; con container up ⇒ 200; annotare/loggare l'esito nel PR.
+- **F2-T03.4** Verifica locale manuale: con DB disponibile readiness `200`; se il DB diventa indisponibile durante l'esecuzione readiness `503` e, al ripristino dello stesso endpoint, ritorno a `200`. Se il DB è già indisponibile all'avvio, con migrazione Liquibase obbligatoria è accettato il fallimento esplicito dello startup invece di un servizio avviato con readiness `503`. Annotare gli esiti. Verifica riferita dall'implementatore: `200 → 503 → 200` sui tre servizi con PostgreSQL sospeso e riattivato; startup fallita con DB inizialmente indisponibile. Il riavvio di un container Dev Services può cambiare la porta host e non prova da solo il recupero sullo stesso endpoint.
 - **Dipende da:** F1-T05, F2-T02. **Stima:** M.
 
 ### F2-T04 — Strategia expand/contract per i rollout
