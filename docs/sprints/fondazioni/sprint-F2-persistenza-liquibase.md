@@ -54,7 +54,7 @@ Convenzione sotto-task: id `F2-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 ### F2-T06 — Test di migrazione automatici
 - **F2-T06.1** Test `@QuarkusTest` per servizio (`MigrationIT`): contro Dev Services/Testcontainers, dopo migrazione da zero, verificare via JDBC `DatabaseMetaData` la presenza delle meta-tabelle (es. `DATABASECHANGELOG` con marker v1.0.0-baseline).
 - **F2-T06.2** Test N→N+1 senza toccare la baseline: procedura documentata — branch effimero, aggiunta changeset `099-test-col.xml` (colonna di prova), eseguire migrazione, verificarne la presenza, eliminare branch. Includere il test come guida nel README (non come test CI permanente se il team preferisce evitarlo).
-- **F2-T06.3** Drift check (opzionale ma raccomandato): `pg_dump --schema-only` confrontato a changelog applicato in CI futura; annotare come attività rimandata, non bloccante.
+- **F2-T06.3** Drift check (opzionale ma raccomandato): **rimandato e non bloccante**; non è attualmente implementato. In una futura CI valutare il confronto di `pg_dump --schema-only` dello schema da verificare con uno schema di riferimento ottenuto applicando i changelog, definendo ambienti, normalizzazione e differenze da escludere. I test attuali non garantiscono l'assenza di drift. Il criterio di fallimento in caso di drift di F2-T06.4 resta da chiarire finché il controllo non è disponibile.
 - **F2-T06.4** Criteri di accettazione: `./mvnw verify` esegue i test di migrazione senza rete esterna; fallimento rumoroso in caso di drift; nessuna credenziale nei test (Dev Services).
 - **Dipende da:** F2-T05. **Stima:** M.
 
