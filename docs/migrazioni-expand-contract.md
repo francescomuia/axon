@@ -164,6 +164,6 @@ confermare come descritto nel modello fisico.
 
 ## Attività successive
 
-La regola di review nel README è prevista in **F2-T04.3** e i dettagli di
-escalation e ripristino in **F2-T04.4**. Non sono implementati da questo
-documento.
+La [checklist di review nel README](../README.md#review-delle-migrazioni-database)
+recepisce le regole di **F2-T04.3**. I dettagli di escalation e ripristino
+restano previsti in **F2-T04.4**.

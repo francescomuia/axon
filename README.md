@@ -114,6 +114,28 @@ submodule.
    esaustiva e non sostituisce la revisione visiva. Non committare né pushare
    credenziali reali, anche se il controllo non le rileva.
 
+### Review delle migrazioni database
+
+Per ogni modifica ai changelog di un servizio, la review manuale deve verificare
+le regole in [Migrazioni expand/contract](docs/migrazioni-expand-contract.md):
+
+- [ ] **Rifiutare la modifica** se un `DROP` o `ALTER` distruttivo viene
+  eseguito nello stesso deploy che introduce la struttura sostitutiva, anche
+  quando le operazioni sono in changeset separati. Il contract richiede un
+  changeset separato e una release successiva.
+- [ ] Verificare la compatibilità durante la coesistenza delle versioni e
+  l'eventuale ritorno a una versione precedente ancora supportata.
+- [ ] Prima del contract, verificare la sincronizzazione dei dati e che tutte
+  le istanze e i processi interessati abbiano smesso di usare la struttura
+  precedente.
+- [ ] Verificare che backfill a batch siano riprendibili e idempotenti; per
+  indici su tabelle esistenti controllare l'uso di `CREATE INDEX CONCURRENTLY`
+  e `runInTransaction="false"`, inclusa la gestione di eventuali errori.
+- [ ] Verificare i grant necessari, l'isolamento tra servizi e che i changeset
+  già applicati non siano stati modificati o spostati.
+
+La checklist è una regola di review **manuale**, non un controllo automatico.
+
 ### CI e deploy
 
 Attualmente non è prevista alcuna CI remota: i controlli descritti sopra sono
