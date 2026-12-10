@@ -19,7 +19,7 @@ Convenzione sotto-task: id `F2-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 - **Dipende da:** canale DBA. **Stima:** M (lavoro di finalizzazione; l'attesa esterna non rientra).
 
 ### F2-T02 — Struttura changelog Liquibase per servizio
-- **F2-T02.1** In ciascun servizio: `src/main/resources/db/changelog/db.changelog-master.yaml` con inclusi i changeset per release (es. `v1.0.0.yaml` che include `v1.0.0/001-....yaml` …); mai una changelog monolitica unica per sempre.
+- **F2-T02.1** In ciascun servizio: `src/main/resources/db/changelog/db.changelog-master.xml` con inclusi i changeset per release (es. `v1.0.0.xml` che include `v1.0.0/001-....xml` …); formato XML confermato; mai una changelog monolitica unica per sempre.
 - **F2-T02.2** Convenzioni (documentate in `db/README.md` del servizio): id changeset `<servizio>-<NNN>-<slug>` univoci per schema; `author`; `comment` descrittivo; ogni changeset inserisce anche il proprio `tagDatabase` solo nei milestone di release (proposta); nessuna modifica a changeset già applicati (solo aggiunte o nuovi changeset).
 - **F2-T02.3** Nessun changeset condiviso tra servizi; nessuna dipendenza di ordine tra gli schemi dei tre servizi.
 - **F2-T02.4** Validazione locale: aggiungere goal `liquibase:validate` (plugin Maven diretto) **oppure** rimandarla a F2-T06 e annotare nel README la scelta.
@@ -45,7 +45,7 @@ Convenzione sotto-task: id `F2-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 - **Dipende da:** —. **Stima:** M.
 
 ### F2-T05 — Baseline changelog per i tre servizi
-- **F2-T05.1** Baseline minima senza dominio: per ogni servizio un changeset `001-baseline-marker.yaml` con change `tagDatabase` (tag `v1.0.0-baseline`) e commento esplicativo (nessuna tabella di dominio ancora).
+- **F2-T05.1** Baseline minima senza dominio: per ogni servizio un changeset `001-baseline-marker.xml` con change `tagDatabase` (tag `v1.0.0-baseline`) e commento esplicativo (nessuna tabella di dominio ancora).
 - **F2-T05.2** Verificare `Liquibase update` da database vuoto (in `%dev` e in test) crea solo il marker e aggiorna `DATABASECHANGELOG`.
 - **F2-T05.3** Verifica idempotenza: avvii/esecuzioni ripetute non riapplicano changeset; nessun lock sporco nel flusso locale (se lock resta, procedura di sblocco documentata: verificare nessun processo attivo → `liquibase release-locks` o rimozione manuale motivata).
 - **F2-T05.4** **Non** creare tabelle outbox/inbox/audit/membership qui: introduzione nei vertical slice con le relative decisioni (§3.3).
@@ -53,7 +53,7 @@ Convenzione sotto-task: id `F2-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 
 ### F2-T06 — Test di migrazione automatici
 - **F2-T06.1** Test `@QuarkusTest` per servizio (`MigrationIT`): contro Dev Services/Testcontainers, dopo migrazione da zero, verificare via JDBC `DatabaseMetaData` la presenza delle meta-tabelle (es. `DATABASECHANGELOG` con marker v1.0.0-baseline).
-- **F2-T06.2** Test N→N+1 senza toccare la baseline: procedura documentata — branch effimero, aggiunta changeset `099-test-col.yaml` (colonna di prova), eseguire migrazione, verificarne la presenza, eliminare branch. Includere il test come guida nel README (non come test CI permanente se il team preferisce evitarlo).
+- **F2-T06.2** Test N→N+1 senza toccare la baseline: procedura documentata — branch effimero, aggiunta changeset `099-test-col.xml` (colonna di prova), eseguire migrazione, verificarne la presenza, eliminare branch. Includere il test come guida nel README (non come test CI permanente se il team preferisce evitarlo).
 - **F2-T06.3** Drift check (opzionale ma raccomandato): `pg_dump --schema-only` confrontato a changelog applicato in CI futura; annotare come attività rimandata, non bloccante.
 - **F2-T06.4** Criteri di accettazione: `./mvnw verify` esegue i test di migrazione senza rete esterna; fallimento rumoroso in caso di drift; nessuna credenziale nei test (Dev Services).
 - **Dipende da:** F2-T05. **Stima:** M.
