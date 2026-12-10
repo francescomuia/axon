@@ -43,3 +43,14 @@ test('rejects unexpected persisted fields and invalid whitelisted values', () =>
   assert.throws(() => s.read('config'));
   assert.throws(() => s.write('config', JSON.stringify({ codeVerifier: { token: 'bad' } })));
 });
+
+test('library can clear authNonce with null after token validation', () => {
+  const session = new MemorySession();
+  const s = new SplitStore(session);
+  s.write('config', JSON.stringify({ authNonce: 'nonce-fittizio', codeVerifier: 'verifier-fittizio' }));
+  s.write('config', JSON.stringify({ authNonce: null, codeVerifier: 'verifier-fittizio', authnResult: { access_token: 'token-fittizio' } }));
+  const persisted = JSON.parse(session.getItem('axon.poc.oidc.config'));
+  assert.equal('authNonce' in persisted, false);
+  assert.equal(persisted.codeVerifier, 'verifier-fittizio');
+  assert.equal(JSON.parse(s.read('config')).authnResult.access_token, 'token-fittizio');
+});

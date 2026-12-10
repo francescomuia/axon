@@ -48,8 +48,11 @@ verifier, nonce, password, cookie o screenshot che ne mostrino i valori.
 1. Aprire DevTools, Network e Storage. Premere **Login Keycloak locale** e
    autenticarsi con un utente fittizio del realm. Prima del login, mentre si è
    sulla pagina Keycloak, verificare la presenza della chiave di transazione
-   `axon.poc.oidc.axon-poc` nell'origine della SPA. Ispezionare solo i nomi dei
-   campi, senza copiare o condividere i valori.
+   `axon.poc.oidc.axon-poc` nell'origine della SPA, nello stesso contesto di
+   navigazione: `sessionStorage` è separato per origine e scheda, e un'altra
+   scheda non mostra necessariamente gli stessi dati. In alternativa, prima
+   del click impostare un breakpoint sulle scritture a `sessionStorage` e
+   osservare soltanto i nomi dei campi. Non copiare o condividere i valori.
 2. Al ritorno ci si aspetta `autenticato`, URL senza parametri OIDC e chiave di
    transazione rimossa. Verificare che nessun token sia stato scritto in
    `localStorage`, `sessionStorage` o cookie della SPA. I cookie di sessione

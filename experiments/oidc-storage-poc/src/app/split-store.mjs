@@ -26,6 +26,8 @@ export class SplitStore {
     const memory = {};
     for (const [name, item] of Object.entries(source)) {
       if (ALLOWED.includes(name)) {
+        // The library clears authNonce by writing null after validation.
+        if (name === 'authNonce' && item === null) continue;
         if (name === 'storageCodeFlowInProgress' ? typeof item !== 'boolean' : typeof item !== 'string') {
           throw new Error('Invalid transaction field type');
         }
