@@ -33,6 +33,11 @@ schemi o i Secret dell'ambiente applicativo.
 
 ### Report di verifica PostgreSQL (F2-T07.2)
 
+**Stato:** l'esecuzione e validazione dello script e la verifica effettiva di
+naming, isolamento e privilegi con i DBA sono rinviate su decisione del team;
+restano aperte prima del deploy nell'ambiente interessato. Lo script non è stato
+ancora eseguito o approvato con i DBA.
+
 Lo script [`scripts/verifica-privilegi-db.sql`](../scripts/verifica-privilegi-db.sql)
 produce un report in una transazione di sola lettura; non modifica grant od
 oggetti. Eseguirlo dalla root dell'ombrello con `psql`, collegandosi al database
