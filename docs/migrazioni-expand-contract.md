@@ -156,14 +156,24 @@ progetto prima del riutilizzo; non sostituiscono test di rollout e migrazione.
 
 Un errore di migrazione non deve essere nascosto: con migrazione obbligatoria
 all'avvio il servizio non deve risultare pronto. **Non eseguire rollback
-Liquibase automatici.** Segnalare l'errore e coinvolgere DBA/sistemisti; il
-recupero può richiedere la correzione con una nuova migrazione o backup/restore
-in carico ai DBA, secondo la valutazione del caso. Non assumere che un restore
-sia immediato o senza perdita di dati; RPO/RTO e procedure operative restano da
-confermare come descritto nel modello fisico.
+Liquibase automatici.**
+
+Segnalare l'errore al **DBA/on-call** attraverso il canale operativo concordato,
+coinvolgendo i sistemisti quando necessario. Fornire servizio, ambiente,
+changeset interessato e log pertinenti, senza condividere credenziali o altri
+segreti. Il recapito effettivo e la procedura di escalation devono essere
+confermati dai responsabili operativi; non sono definiti da questo documento.
+
+Il recupero va coordinato con i DBA: secondo la valutazione del caso può
+richiedere una nuova migrazione correttiva oppure un backup/restore a loro
+carico. Non assumere che un restore sia immediato o senza perdita di dati;
+RPO/RTO, prove di ripristino e procedure operative restano da confermare come
+descritto nel [modello fisico](db-modello-fisico.md). Non rimuovere lock o
+modificare i registri Liquibase senza aver verificato che non vi siano
+migrazioni attive e senza coordinarsi con i DBA.
 
 ## Attività successive
 
 La [checklist di review nel README](../README.md#review-delle-migrazioni-database)
-recepisce le regole di **F2-T04.3**. I dettagli di escalation e ripristino
-restano previsti in **F2-T04.4**.
+recepisce le regole di **F2-T04.3**. I recapiti e le procedure operative di
+escalation e ripristino restano da concordare con DBA e sistemisti.
