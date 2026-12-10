@@ -1,7 +1,7 @@
 # Axon — proposta PostgreSQL per confronto con i DBA
 
-**Stato:** bozza per F2-T01.1; nessuna proposta seguente è approvata finché non
-confermata per iscritto dai DBA. **Obiettivo:** concordare isolamento, identità,
+**Stato:** risposte DBA parziali e chiarimenti raccolti; i punti ancora aperti
+richiedono conferma prima dell’esito definitivo. **Obiettivo:** concordare isolamento, identità,
 migrazioni e requisiti operativi prima di predisporre gli schemi applicativi.
 
 ## Proposta e punti da concordare
@@ -25,6 +25,63 @@ migrazioni e requisiti operativi prima di predisporre gli schemi applicativi.
 | axon-catalog         | ctla                | ctlu                 | catalog       | ctla  |
 | axon-release         | rlsa                | rlsu                 | release       | rlsa  |
 | axon-integrations    | itga                | itgu                 | integrations  | itga  |
+
+## Chiarimenti raccolti successivamente
+
+- **Identità:** gli utenti applicativi `ctlu`, `rlsu` e `itgu` non hanno privilegi
+  DDL né accesso agli schemi degli altri servizi. I privilegi operativi e i
+  grant necessari a tabelle, sequenze e altri oggetti vanno definiti e verificati.
+- **Credenziali:** ogni servizio riceverà le credenziali applicative e quelle di
+  migrazione da due Secret distinti. L'identità di migrazione esegue Liquibase
+  all'avvio; verificare l'uso dei Secret separati nell'implementazione.
+- **Avvii concorrenti:** il coordinamento delle migrazioni tra repliche è affidato
+  al lock Liquibase; verificare il comportamento e la gestione di eventuali errori.
+- **Collation:** dati comunicati: nome `en_US.utf8`, provider libc (sistema
+  operativo), versione effettiva `2.41`, `LC_COLLATE=en_US.utf8` e
+  `LC_CTYPE=en_US.utf8`. Verificare che questi dati corrispondano a ogni
+  ambiente previsto e monitorare eventuali variazioni di versione.
+- **Connessione:** l'indicazione dei DBA è **senza TLS in tutti gli ambienti**;
+  la rotazione dei Secret è manuale. Restano da documentare il perimetro e le
+  protezioni della rete privata applicabili.
+
+## Proposte accettate dal team applicativo
+
+Da concordare e verificare con DBA e sistemisti; l'accettazione applicativa non
+certifica da sola che l'infrastruttura possa rispettare questi obiettivi.
+
+- **Dimensionamento iniziale dev/collaudo:** una replica per servizio, pool
+  minimo 0 e massimo 4 connessioni per replica; con tre repliche complessive,
+  massimo teorico 12 connessioni applicative, oltre a migrazioni e gestione.
+  Misurare carico, attese, volumi e crescita prima del dimensionamento prod.
+- **Rollout:** migrazioni Liquibase all'avvio con identità dedicata e lock;
+  servizio non pronto, allarme e intervento DBA in caso di errore, senza
+  rollback automatico. Migrazioni compatibili con versioni concorrenti e
+  operazioni distruttive in release successive. Verificare timeout e gestione
+  degli avvii concorrenti.
+- **Backup e restore:** obiettivi proposti RPO massimo 15 minuti e RTO massimo
+  4 ore, con prova di ripristino almeno trimestrale; i DBA devono confermare
+  fattibilità e capacità della strategia full/incrementale/WAL e valutare una
+  prova coordinata sui tre servizi.
+- **Grant:** assegnare nei changeset solo i privilegi applicativi necessari agli
+  oggetti creati; definire i grant per sequenze secondo l'uso. Verificare con
+  test l'accesso al proprio schema e l'assenza di DDL e accesso agli altri;
+  verificare anche i privilegi di migrazione e il lock Liquibase.
+- **Rete e Secret:** DBA e sistemisti provvederanno a definire le protezioni
+  della rete e la procedura di rotazione manuale; senza TLS non è fornita
+  protezione crittografica dalla connessione PostgreSQL stessa.
+
+## Punti ancora aperti
+
+- Conferma DBA/sistemisti delle proposte e documentazione delle protezioni di
+  rete, dei responsabili e della procedura di rotazione dei Secret.
+- Misurazione e dimensionamento di produzione; finestre operative, operazioni
+  bloccanti, timeout e gestione degli errori di migrazione.
+- Fattibilità degli obiettivi RPO/RTO e prove di restore, inclusa la coerenza
+  fra servizi; verifica effettiva di grant, isolamento, lock e Secret separati.
+- Confermare collation/provider/versione in ciascun ambiente e monitorarne le
+  variazioni.
+- Identificare una nuova voce libera nel registro per il modello fisico: il piano
+  F2 richiama T-13, già assegnato al contratto Catalog → Release.
 
 ## Esito richiesto
 
