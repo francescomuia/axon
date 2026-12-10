@@ -2,7 +2,7 @@
 
 **Obiettivo:** ogni servizio dispone del proprio schema PostgreSQL, di changelog Liquibase separato e versionato, della connessione Quarkus verificata e di una strategia di migrazione compatibile con i rollout, validata da test automatici.
 
-**Durata proposta:** 2 settimane. **Design di riferimento:** §2 (PostgreSQL + Liquibase per servizio, rollout compatibili), §4 schema dati, T-13 (modello fisico con i DBA).
+**Durata proposta:** 2 settimane. **Design di riferimento:** §2 (PostgreSQL + Liquibase per servizio, rollout compatibili), §4 schema dati, T-30 (modello fisico con i DBA).
 
 **In scope:** progettazione fisica con DBA, changelog per servizio, connessione Datasource, strategie migrazione, test di migrazione, fitness della fase dati.
 **Fuori scope:** tabelle di dominio (arrivano nei vertical slice), outbox/inbox (attivate solo con consumer approvato, §3.3), backup/restore operativi (DBA), migrazioni separate come job (valutate solo se richieste dai sistemisti, vedi F2-T07).
@@ -14,7 +14,7 @@ Convenzione sotto-task: id `F2-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 ### F2-T01 — Modello fisico con i DBA (prerequisito esterno)
 - **F2-T01.1** Predisporre una one-pager per i DBA con: uno schema per servizio (`axon_catalog`, `axon_release`, `axon_integrations` o convenzione aziendale), un utente applicativo per servizio con privilegi minimi sul solo proprio schema, charset `UTF8`/collation (proposta: `en_US.UTF-8` o aziendale), dimensionamento iniziale, strategia backup/restore (a cura DBA), connessione TLS o solo rete privata, naming tabelle (`snake_case`) e vincoli.
 - **F2-T01.2** Sessione con i DBA (canale già attivato); raccogliere conferma scritta su isolamento, privilegi, collation e ownership dei changelog (i changeset sono tracciati per servizio; nessuno schema owner DBA-only? chiarire).
-- **F2-T01.3** Registrare l'esito in `docs/db-modello-fisico.md` (repo ombrello) **e** nel registro delle decisioni del design (§10, T-13): schema/utente per servizio confermati o deroghe esplicite.
+- **F2-T01.3** Registrare l'esito in `docs/db-modello-fisico.md` (repo ombrello) **e** nel registro delle decisioni del design (§10, T-30): schema/utente per servizio confermati o deroghe esplicite.
 - **F2-T01.4** Se i DBA richiedono migrazioni eseguite come job controllato (non all'avvio dei servizi), aggiornare F2-T03/T07 con `migrate-at-start=false` e procedura di job nello stesso documento.
 - **Dipende da:** canale DBA. **Stima:** M (lavoro di finalizzazione; l'attesa esterna non rientra).
 

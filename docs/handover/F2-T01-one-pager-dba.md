@@ -80,8 +80,9 @@ certifica da sola che l'infrastruttura possa rispettare questi obiettivi.
   fra servizi; verifica effettiva di grant, isolamento, lock e Secret separati.
 - Confermare collation/provider/versione in ciascun ambiente e monitorarne le
   variazioni.
-- Identificare una nuova voce libera nel registro per il modello fisico: il piano
-  F2 richiama T-13, già assegnato al contratto Catalog → Release.
+- Le conferme scritte dei DBA sono state riferite dal team; l'esito è registrato
+  in `docs/db-modello-fisico.md` e nella nuova voce T-30. T-13 resta assegnato
+  al contratto Catalog → Release.
 
 ## Esito richiesto
 
