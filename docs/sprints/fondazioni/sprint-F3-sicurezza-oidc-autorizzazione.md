@@ -19,14 +19,25 @@ Convenzione sotto-task: id `F3-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 - **Dipende da:** F1-T05. **Stima:** M.
 
 ### F3-T02 — Angular: OIDC Authorization Code + PKCE
-- **F3-T02.1** `npm i angular-oauth2-oidc` in `axon-web`; configurare `AuthConfig` (dev): `issuer: 'http://localhost:8180/realms/axon'` *[la porta shared di T05.4]*, `clientId: 'axon-web-dev'`, `redirectUri: window.location.origin + '/'`, `scope: 'openid profile email'`, `responseType: 'code'`, `requireHttps: false` solo in dev (true in prod), `showDebugInformation: false`. In prod (`environment.prod.ts`): issuer `https://auth.axon.fmuiapps.com/realms/axon`, clientId `axon-web`, `requireHttps: true`.
+
+**Modalità frontend concordate:** `npm start` avvia per default la modalità
+mock, con API Axon simulate tramite MSW e sessione utente simulata, senza
+Keycloak o backend. Un comando esplicito distinto avvia la modalità integrata
+locale con Keycloak e backend reali; la produzione usa solo implementazioni
+reali. La simulazione non riproduce il protocollo OIDC e non sostituisce prove
+di sicurezza o end-to-end. Il service worker MSW è dedicato alle API mock: non
+è un iframe di autenticazione e non deve intercettare richieste OIDC né gestire
+credenziali o token reali.
+
+- **F3-T02.1** `npm i angular-oauth2-oidc` in `axon-web`; definire selezione esplicita delle modalità mock, integrata e produzione, con `npm start` mock e un comando dedicato per l'integrata. Configurare `AuthConfig` per la modalità integrata locale (dev): `issuer: 'http://localhost:8180/realms/axon'` *[la porta shared di T05.4]*, `clientId: 'axon-web-dev'`, `redirectUri: window.location.origin + '/'`, `scope: 'openid profile email'`, `responseType: 'code'`, `requireHttps: false` solo in dev (true in prod), `showDebugInformation: false`. In prod (`environment.prod.ts`): issuer `https://auth.axon.fmuiapps.com/realms/axon`, clientId `axon-web`, `requireHttps: true`.
 - **F3-T02.2** Storage in memoria (T-19, niente localStorage/sessionStorage/iframe): impostare lo storage no-op/custom in memoria per il token (`tokenStorage`/opzione di storage della libreria — verificare API alla versione installata); verifica in devtools: nessun token in `localStorage`/`sessionStorage`/cookie.
 - **F3-T02.3** Refresh: attivare il refresh automatico in background della libreria e testarlo (token dev a 120 s ⇒ entro un paio di minuti il refresh deve rinnovarlo senza interazione); disattivare silent-refresh via iframe se l'opzione confliggesse col vincolo "no iframe" (T-19) — documentare la configurazione risultante.
 - **F3-T02.4** `HttpInterceptor` (o `withInterceptors` functional) che aggiunge `Authorization: Bearer <token>` **solo** per le chiamate agli host API (dev: `http://localhost:8080|8081|8082`; prod: `https://api.axon.fmuiapps.com`); mai verso host esterni; nessuna logica in assenza di token.
 - **F3-T02.5** Guard di rotta `canActivate` per le aree protette dell'app; redirect post-login alla rotta originaria; pagina/stato "Accesso richiesto" per non autenticati e "Non autorizzato" per 403.
 - **F3-T02.6** Gestione errori API nel client: 401 → logout + redirect login (una sola volta, niente loop); 403 → pagina non autorizzato; 409 → messaggio di dominio (lasciando alle feature successive).
-- **F3-T02.7** Test unitari: guard (autenticato/non autenticato), interceptor (header presente solo per host API), con `OAuthService` mockato; nessun test e2e qui (arriva con il collaudo Tutor).
-- **Dipende da:** F3-T01. **Stima:** L.
+- **F3-T02.7** Test unitari: guard (autenticato/non autenticato), interceptor (header presente solo per host API), con `OAuthService` mockato; verificare la selezione delle modalità e che la build di produzione non includa né possa attivare handler/worker MSW o sessione simulata. Nessun test e2e qui (arriva con il collaudo Tutor).
+- **F3-T02.8** Modalità mock frontend: integrare MSW per le richieste API dei tre servizi, con fixture locali e scenari essenziali, senza container o credenziali reali. Definire un'interfaccia applicativa per la sessione con implementazioni reale OIDC e simulata; nella simulazione consentire la selezione dei ruoli senza fabbricare JWT né imitare Keycloak. Documentare avvio, comportamento e limiti; coprire con test i percorsi mock e l'isolamento dalla produzione. I ruoli simulati non sostituiscono l'autorizzazione server-side.
+- **Dipende da:** F3-T01. **Stima:** L; valutare la stima alla luce della modalità mock aggiunta.
 
 ### F3-T03 — Quarkus OIDC: firma, issuer e audience
 - **F3-T03.1** Nei tre servizi: `quarkus-oidc`; `%dev`: nessuna config (Dev Services); `%prod`: `quarkus.oidc.auth-server-url=${OIDC_ISSUER_URL}`, `quarkus.oidc.client-id=${OIDC_CLIENT_ID}`, `quarkus.oidc.credentials.secret` solo per client confidential M2M (mai per browser); `quarkus.oidc.application-type=service` (API bearer-only, niente login interattivo).
@@ -88,7 +99,7 @@ Convenzione sotto-task: id `F3-Tmm.s`, ordine consigliato; *[verify]* = sintassi
 
 ## Definition of Done dello sprint
 
-1. Login Angular + chiamata autenticata ai tre backend verificata da capo a capo in locale.
+1. Login Angular + chiamata autenticata ai tre backend verificata da capo a capo in locale **in modalità integrata**, con Keycloak e backend reali; la modalità mock non soddisfa questo criterio.
 2. Token con audience/issuer errati o scaduti rifiutati (401); enforcement ruoli verificato (401/403/200).
 3. Problem Details §5.8 su tutti gli errori; `correlationId` in risposta e log; zero segreti nei log (verificato a campione).
 4. `axon-common` pubblicato su GitHub Packages (0.1.0) e usato dai tre servizi.
