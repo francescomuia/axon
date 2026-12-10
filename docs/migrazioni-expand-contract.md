@@ -59,6 +59,99 @@ stati dismessi e prima di affidarsi esclusivamente al nuovo campo. Verificare
 inoltre l'eventuale compatibilità con un ritorno alla versione precedente prima
 di autorizzare il contract.
 
+## Esempio 1 — rinomina di una colonna
+
+Esempio **illustrativo**, non parte dei changelog applicativi: si suppone che
+`catalog.documento` esista già e che `old_name` sia un campo di testo. I nomi
+non definiscono un modello di dominio. Prima di riutilizzare l'esempio,
+verificarne tipo, vincoli, privilegi e comportamento nel proprio contesto.
+
+### Release di expand
+
+Nel file `v1.1.0/101-add-new-name.xml`, incluso dal changelog della release:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="catalog-101-add-new-name" author="axon">
+        <comment>Aggiunge il nuovo campo mantenendo quello precedente.</comment>
+        <addColumn schemaName="catalog" tableName="documento">
+            <column name="new_name" type="varchar(255)"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>
+```
+
+La colonna è inizialmente nullable: non si impone un vincolo che impedisca a N
+precedente di continuare a scrivere. Verificare se i grant esistenti sulla
+tabella coprano la nuova colonna o servano grant specifici nel changeset.
+
+Una possibile strategia applicativa è mantenere `old_name` come fonte durante
+la coesistenza con i vecchi writer e far sì che la versione nuova aggiorni
+entrambe le colonne atomicamente. Eseguire un backfill a batch, riprendibile e
+idempotente, che confronti e riallinei i valori senza sovrascrivere aggiornamenti
+concorrenti; progettare e testare transazioni e condizioni del caso concreto.
+Dopo la dismissione di **tutti** i vecchi writer, eseguire una sincronizzazione
+finale e verificare la coerenza. Il backfill non è incorporato come operazione
+massiva in questi changeset.
+
+Prima del contract occorre anche distribuire e verificare una versione che legga
+e scriva **solo** `new_name`; anche tutti i processi in background devono aver
+smesso di usare `old_name`. Finché la versione che scrive entrambe le colonne è
+attiva, eliminarla romperebbe le sue scritture. Questa transizione può richiedere
+un ulteriore deploy oltre alle release di expand e contract.
+
+### Release successiva di contract
+
+Solo dopo le verifiche sopra, e dopo aver chiuso la finestra di ritorno alle
+versioni che richiedono `old_name`, includere in una release successiva un file
+separato, ad esempio `v1.2.0/102-drop-old-name.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="catalog-102-drop-old-name" author="axon">
+        <comment>Rimuove il vecchio campo dopo la verifica del rollout.</comment>
+        <dropColumn schemaName="catalog" tableName="documento" columnName="old_name"/>
+    </changeSet>
+</databaseChangeLog>
+```
+
+Il numero di release è indicativo: il contract può richiedere più tempo e va
+eseguito solo quando tutte le condizioni di compatibilità sono soddisfatte.
+
+## Esempio 2 — indice concorrente su tabella esistente
+
+Esempio illustrativo per `catalog.documento(updated_at)`, da inserire in un file
+incluso dal changelog della release. Prima dell'uso concordare nome, tipo e
+utilità dell'indice con i DBA:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-latest.xsd">
+    <changeSet id="catalog-103-index-documento-updated" author="axon"
+               runInTransaction="false">
+        <comment>Crea l'indice concorrente su una tabella esistente.</comment>
+        <sql splitStatements="false">CREATE INDEX CONCURRENTLY idx_documento_updated_at ON catalog.documento (updated_at)</sql>
+    </changeSet>
+</databaseChangeLog>
+```
+
+Tenere questa operazione isolata nel proprio changeset non transazionale: un
+fallimento può lasciare effetti parziali. Controllare con i DBA stato e validità
+dell'indice e la registrazione Liquibase prima di decidere come rimuovere o
+riparare l'eventuale indice invalido e riprovare. Non usare `IF NOT EXISTS` come
+prova di validità.
+
+Gli esempi devono essere validati con la versione Liquibase e PostgreSQL del
+progetto prima del riutilizzo; non sostituiscono test di rollout e migrazione.
+
 ## Errore e recupero
 
 Un errore di migrazione non deve essere nascosto: con migrazione obbligatoria
@@ -71,7 +164,6 @@ confermare come descritto nel modello fisico.
 
 ## Attività successive
 
-Gli esempi Liquibase XML di rinomina e indice concorrente sono previsti in
-**F2-T04.2**; la regola di review nel README in **F2-T04.3** e i dettagli di
+La regola di review nel README è prevista in **F2-T04.3** e i dettagli di
 escalation e ripristino in **F2-T04.4**. Non sono implementati da questo
 documento.
