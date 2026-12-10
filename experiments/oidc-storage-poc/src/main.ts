@@ -2,7 +2,7 @@ import { Component, Injectable, inject, signal } from '@angular/core';
 import { bootstrapApplication } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
 import { AbstractSecurityStorage, LogLevel, OidcSecurityService, provideAuth } from 'angular-auth-oidc-client';
-import { finalize } from 'rxjs';
+import { finalize, switchMap } from 'rxjs';
 import { SplitStore } from './app/split-store.mjs';
 
 @Injectable()
@@ -35,11 +35,15 @@ class App {
   readonly busy = signal(true);
 
   constructor() {
-    this.oidc.checkAuth().pipe(finalize(() => {
-      this.storage.clearTransaction();
-      this.busy.set(false);
-      this.cleanCallbackUrl();
-    })).subscribe({
+    // Discovery metadata is memory-only and must be reloaded after redirect.
+    this.oidc.preloadAuthWellKnownDocument().pipe(
+      switchMap(() => this.oidc.checkAuth()),
+      finalize(() => {
+        this.storage.clearTransaction();
+        this.busy.set(false);
+        this.cleanCallbackUrl();
+      }),
+    ).subscribe({
       next: result => {
         if (result.isAuthenticated) this.status.set('autenticato');
         else {
@@ -88,6 +92,8 @@ bootstrapApplication(App, {
       silentRenew: true,
       useRefreshToken: true,
       disableRefreshTokenOfflineAccessScopeWarning: true,
+      // This PoC has no application routes; handle callback outcome locally.
+      triggerAuthorizationResultEvent: true,
       logLevel: LogLevel.None,
     } }),
     PocStorage,
