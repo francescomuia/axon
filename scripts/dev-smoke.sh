@@ -91,27 +91,19 @@ for i in "${!repos[@]}"; do
     ) >"$log_dir/$repo.log" 2>&1 &
     pids+=("$!")
   fi
-done
 
-echo "Attesa readiness dei backend (timeout complessivo: ${TIMEOUT_SECONDS}s)..."
-deadline=$((SECONDS + TIMEOUT_SECONDS))
-while :; do
-  all_ready=true
-  for i in "${!repos[@]}"; do
-    if ! http_200 "http://127.0.0.1:${ports[$i]}/q/health/ready"; then
-      all_ready=false
-    fi
+  # Avviare il servizio successivo solo quando questo è pronto: in questo
+  # modo il primo Dev Service condiviso (per esempio Keycloak) è già avviato.
+  echo "$repo: attesa readiness (timeout: ${TIMEOUT_SECONDS}s)..."
+  deadline=$((SECONDS + TIMEOUT_SECONDS))
+  until http_200 "http://127.0.0.1:$port/q/health/ready"; do
+    for pid in "${pids[@]}"; do
+      kill -0 "$pid" 2>/dev/null || fail "un processo dev avviato è terminato; controllare i log"
+    done
+    (( SECONDS < deadline )) || fail "timeout in attesa di $repo sulla porta $port"
+    sleep 2
   done
-  [[ "$all_ready" == true ]] && break
-  for pid in "${pids[@]}"; do
-    kill -0 "$pid" 2>/dev/null || fail "un processo dev avviato è terminato; controllare i log"
-  done
-  (( SECONDS < deadline )) || fail "timeout in attesa dei backend"
-  sleep 2
-done
-
-for i in "${!repos[@]}"; do
-  echo "OK ${repos[$i]}: /q/health/ready su ${ports[$i]} (HTTP 200)"
+  echo "OK $repo: /q/health/ready su $port (HTTP 200)"
 done
 
 # Il frontend deve essere già avviato: questo script non avvia ng serve.
