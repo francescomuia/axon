@@ -1,0 +1,169 @@
+{
+  "realm": "axon",
+  "enabled": true,
+  "displayName": "Axon",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 120,
+  "roles": {
+    "realm": [
+      {
+        "name": "DEVELOPER",
+        "description": "Ruolo applicativo Axon: Developer (scoped per macro-app tramite gruppi, mapping completo fuori da questo realm dev).",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "TEAM_LEADER",
+        "description": "Ruolo applicativo Axon: Team Leader (include permessi Developer nella stessa macro-app; mapping completo fuori da questo realm dev).",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "AXON_ADMIN",
+        "description": "Ruolo applicativo Axon: amministratore Axon (gestione utenti/configurazione, senza permessi Team Leader impliciti).",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "axon-web-dev",
+      "name": "Axon Web Dev",
+      "description": "Client pubblico Angular dev - Authorization Code + PKCE S256",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:4200/*"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-axon-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "axon-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "lightweight.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "axon-m2m-dev",
+      "name": "Axon M2M Dev",
+      "description": "Client confidential dev per service accounts M2M - audience axon-integrations-api",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "dev-only-axon-m2m-secret",
+      "fullScopeAllowed": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {},
+      "protocolMappers": [
+        {
+          "name": "audience-axon-integrations-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "axon-integrations-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "lightweight.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "dev-developer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Developer",
+      "email": "dev-developer@axon.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-developer-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "DEVELOPER"
+      ]
+    },
+    {
+      "username": "dev-team-leader",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "TeamLeader",
+      "email": "dev-team-leader@axon.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-team-leader-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "TEAM_LEADER"
+      ]
+    },
+    {
+      "username": "dev-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Admin",
+      "email": "dev-admin@axon.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-admin-password",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "AXON_ADMIN"
+      ]
+    }
+  ]
+}
