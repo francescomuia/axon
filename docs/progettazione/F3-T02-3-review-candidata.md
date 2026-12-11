@@ -92,3 +92,18 @@ L'utente dispone di rinviare la prova di riuso, senza modificare o testare
 ulteriormente il realm per ora. Revoke Refresh Token resta disabilitato nella
 configurazione locale riferita. Il rinvio non approva la rotazione, non dimostra
 il rifiuto del riuso e non chiude F3-T02.3; deploy ancora bloccato.
+
+## Osservazione sandbox: letture concorrenti al momento del rinnovo
+
+Caratterizzazione isolata, non inclusa nella suite candidata: tre chiamate
+concorrenti a `NewOidcFlowService.getAccessToken()` quando la finestra raggiunge
+la soglia avviano un solo refresh, ma tutte e tre restituiscono stringa vuota
+prima che la risposta refresh venga completata; anche dopo una risposta positiva
+quelle Promise restano vuote. Questo è fail-closed e coerente con i test che
+negano letture mentre il refresh è pendente, ma può far fallire richieste API
+contemporanee. Il disegno nel progetto parla di richieste concorrenti che
+attendono la stessa operazione: chiarire se tale requisito riguarda soltanto
+chiamanti del coordinatore o anche i consumer `getAccessToken()`/interceptor.
+Non ho cambiato il comportamento perché ciò contraddice i test di negazione in
+corso e richiede decisione sulla semantica. Un refresh successivo usa comunque
+il coordinatore esistente; nessun token viene restituito durante l'attesa.
