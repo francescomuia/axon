@@ -127,3 +127,27 @@ non esegue `NewOidcFlowService` di `axon-web`, non verifica URL o refresh e
 non dimostra il comportamento in caso di errore permanente. Il test documenta
 il problema, non una soluzione; resta necessario un test del frontend e una
 correzione fail-closed prima dell'uso in produzione.
+
+## Indagine su avvio e timer
+
+Nella versione 22.0.3 esaminata, `authorize()` restituisce `void` e avvia
+subscription interne: un `try/catch` attorno alla chiamata non dimostra di
+intercettare errori asincroni. Il test automatico nel provider fittizio usa
+invece `preloadAuthWellKnownDocument()` e `getAuthorizeUrl()`: verifica
+creazione di state, nonce e PKCE S256 coerente con il verifier, e propagazione
+dell'errore se `sessionStorage.setItem` fallisce. Una prova separata verifica
+che un errore del preload sia osservabile senza chiamare il token endpoint. Un
+altro test completa un callback firmato fittizio usando lo state e nonce
+generati dall'URL, e verifica il verifier inviato al token endpoint simulato.
+Sono prove circoscritte: non eseguono un redirect o il servizio di `axon-web`,
+non dimostrano che sostituire `authorize()` sia equivalente in tutti i casi e
+non verificano Keycloak reale.
+
+Dall'ispezione della versione pinned, il timer periodico è interno e
+`OidcSecurityService` non espone un metodo pubblico dedicato ad arrestarlo;
+`logoffLocal()` passa prima da operazioni di storage che possono fallire.
+Una strada da valutare è tenere temporaneamente il refresh automatico spento
+in T02.2 e progettarlo e testarlo in T02.3; ciò cambierebbe il comportamento
+attuale del frontend e non è ancora implementato né approvato. Le richieste già
+partite non possono essere considerate annullate solo perché lo stato locale
+è stato pulito. I vincoli di sicurezza e il divieto di deploy restano invariati.

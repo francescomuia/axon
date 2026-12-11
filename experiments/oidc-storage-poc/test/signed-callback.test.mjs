@@ -1,7 +1,7 @@
 // Diagnostica: replica il ramo di pulizia, non esegue il servizio di axon-web.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign, webcrypto } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign, webcrypto } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import '@angular/compiler';
 import { createApplication } from '@angular/platform-browser';
@@ -23,9 +23,12 @@ const b64 = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
 function createIssuer() {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'chiave-test', alg: 'RS256', use: 'sig' };
-  const now = Math.floor(Date.now() / 1000);
-  const input = `${b64({ alg: 'RS256', typ: 'JWT', kid: 'chiave-test' })}.${b64({ iss: issuer, sub: 'utente-fittizio', aud: 'test', iat: now, exp: now + 300, nonce })}`;
-  return { jwk, idToken: `${input}.${sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}` };
+  const issue = tokenNonce => {
+    const now = Math.floor(Date.now() / 1000);
+    const input = `${b64({ alg: 'RS256', typ: 'JWT', kid: 'chiave-test' })}.${b64({ iss: issuer, sub: 'utente-fittizio', aud: 'test', iat: now, exp: now + 300, nonce: tokenNonce })}`;
+    return `${input}.${sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}`;
+  };
+  return { jwk, issue };
 }
 class TestStorage extends AbstractSecurityStorage {
   constructor() {
@@ -49,7 +52,7 @@ class TestStorage extends AbstractSecurityStorage {
   remove(key) { this.store.remove(key); }
   clear() { this.store.clear(); }
 }
-async function setup(wrongKey = false) {
+async function setup(wrongKey = false, failDiscovery = false) {
   dom.window.sessionStorage.clear();
   dom.window.history.replaceState(null, '', '/');
   const issued = createIssuer();
@@ -57,6 +60,7 @@ async function setup(wrongKey = false) {
   const requests = [];
   const backend = { handle(request) {
     requests.push(`${request.method} ${request.url}`);
+    if (failDiscovery && request.url === `${issuer}/.well-known/openid-configuration`) return throwError(() => new Error('discovery-fittizio-fallito'));
     let body;
     if (request.method === 'GET' && request.url === `${issuer}/.well-known/openid-configuration`) body = {
       issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`,
@@ -64,8 +68,9 @@ async function setup(wrongKey = false) {
     else if (request.method === 'POST' && request.url === `${issuer}/token`) {
       const params = new URLSearchParams(request.body);
       assert.equal(params.get('code'), 'codice-fittizio');
-      assert.equal(params.get('code_verifier'), 'verifier-fittizio');
-      body = { access_token: 'accesso-fittizio', id_token: issued.idToken, token_type: 'Bearer', expires_in: 300 };
+      const transaction = JSON.parse(storage.read('test'));
+      assert.equal(params.get('code_verifier'), transaction.codeVerifier);
+      body = { access_token: 'accesso-fittizio', id_token: issued.issue(transaction.authNonce), token_type: 'Bearer', expires_in: 300 };
     }
     else if (request.method === 'GET' && request.url === `${issuer}/jwks`) body = { keys: [jwk] };
     else return throwError(() => new Error('Richiesta non prevista dal provider fittizio'));
@@ -113,5 +118,51 @@ test('callback valido, errore pulizia: memoria vuota ma emissione autenticata', 
     assert.equal(appStatus, 'callback-error');
     assert.equal(await firstValueFrom(ctx.oidc.getAccessToken('test')), '');
     assert.equal((await firstValueFrom(ctx.oidc.isAuthenticated$)).isAuthenticated, true);
+  } finally { ctx.app.destroy(); }
+});
+
+// Solo indagine delle API: non cambia il login dell'app e non avvia redirect.
+test('getAuthorizeUrl produce PKCE e propaga gli errori storage', async () => {
+  const ctx = await setup();
+  try {
+    ctx.storage.clear();
+    await firstValueFrom(ctx.oidc.preloadAuthWellKnownDocument());
+    const url = await firstValueFrom(ctx.oidc.getAuthorizeUrl());
+    const params = new URL(url).searchParams;
+    const transaction = JSON.parse(ctx.storage.read('test'));
+    assert.equal(params.get('state'), transaction.authStateControl);
+    assert.equal(params.get('nonce'), transaction.authNonce);
+    assert.equal(params.get('code_challenge_method'), 'S256');
+    assert.equal(params.get('code_challenge'), createHash('sha256').update(transaction.codeVerifier).digest('base64url'));
+    assert.ok(!dom.window.sessionStorage.getItem('axon.poc.oidc.test').includes('accesso-fittizio'));
+    ctx.storage.clear();
+    const native = dom.window.Storage.prototype.setItem;
+    dom.window.Storage.prototype.setItem = function () { throw new Error('errore-storage-fittizio'); };
+    try {
+      await assert.rejects(async () => firstValueFrom(ctx.oidc.getAuthorizeUrl()), /errore-storage-fittizio/);
+    } finally { dom.window.Storage.prototype.setItem = native; }
+  } finally { ctx.app.destroy(); }
+});
+
+test('il preload discovery espone un errore osservabile senza avviare login', async () => {
+  const ctx = await setup(false, true);
+  try {
+    await assert.rejects(async () => firstValueFrom(ctx.oidc.preloadAuthWellKnownDocument()));
+    assert.ok(!ctx.requests.some(request => request.startsWith('POST ')));
+    assert.equal((await firstValueFrom(ctx.oidc.isAuthenticated$)).isAuthenticated, false);
+  } finally { ctx.app.destroy(); }
+});
+
+test('URL di autorizzazione generato e callback firmato nel provider fittizio', async () => {
+  const ctx = await setup();
+  try {
+    ctx.storage.clear();
+    await firstValueFrom(ctx.oidc.preloadAuthWellKnownDocument());
+    const url = await firstValueFrom(ctx.oidc.getAuthorizeUrl());
+    const params = new URL(url).searchParams;
+    const result = await firstValueFrom(ctx.oidc.checkAuth(`http://localhost:4200/?code=codice-fittizio&state=${encodeURIComponent(params.get('state'))}`));
+    assert.equal(result.isAuthenticated, true);
+    assert.ok(ctx.requests.includes(`POST ${issuer}/token`));
+    assert.ok(ctx.requests.includes(`GET ${issuer}/jwks`));
   } finally { ctx.app.destroy(); }
 });
