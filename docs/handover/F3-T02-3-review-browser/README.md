@@ -50,7 +50,7 @@ git apply ../docs/handover/F3-T02-3-review-browser/solo-prova-locale.patch
 npm run start:integrated
 ```
 
-1. Apri `http://localhost:4200/dev/oidc-check`, verifica che l'avviso riporti
+1. Apri `http://localhost:4200/`, verifica che l'avviso riporti
    **refresh sperimentale attivo solo per la prova locale**, poi apri DevTools
    Network e fai login. Verifica che l'URL sia ripulito e la sessione sia
    autenticata. Usa **Verifica sessione**: non mostra il token.
