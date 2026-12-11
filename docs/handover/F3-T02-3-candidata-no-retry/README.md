@@ -47,3 +47,13 @@ di ricevere il rifiuto locale, ma non deve inviare un secondo refresh HTTP.
 
 Non applicare per deploy senza review e prove complete; refresh resta disabilitato
 fuori dai test e deploy bloccato.
+
+
+## Risultati utente sulla patch corretta
+
+L'utente ha applicato e pushato la patch completa (incluso il file interceptor) e
+riporta: 180 test Angular verdi, 3 test boundary verdi, lint, build default e
+build `integrated` verdi. Questo verifica la candidata sul suo checkout, ma il
+test retry continua a esercitare il gate con richieste HTTP esplicite e non il
+timer `retryWhen` reale della libreria; resta necessario il test end-to-end
+controllato prima di considerare soddisfatta la policy no-retry.
