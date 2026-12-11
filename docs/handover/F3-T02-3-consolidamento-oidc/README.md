@@ -70,3 +70,11 @@ git apply ../docs/handover/F3-T02-3-consolidamento-oidc/correzione-applicazione-
 
 Poi rieseguire tutti i comandi di verifica sopra. Non pushare se il boundary test
 o il lint fallisce; la patch completa corretta deve rimuovere ogni file vecchio.
+
+## Esito utente della correzione
+
+L'utente ha applicato `correzione-applicazione-parziale.patch`, pushato
+`axon-web` al commit `44e3743f11ea9460b8267fadb8ae31d661ca1593` e confermato:
+175 test Angular, 3 boundary, lint, build default e build integrated verdi.
+Il superproject remoto ora punta a quel commit. La duplicazione della prima
+applicazione è stata risolta rimuovendo i vecchi file.
