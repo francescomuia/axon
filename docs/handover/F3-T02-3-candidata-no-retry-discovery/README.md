@@ -56,3 +56,51 @@ sono passati. Il superproject remoto punta `axon-web` a
 `9677bad82902c8ca96d77c9a049bf30b68c071d4`. L'utente non ha fornito in questo
 messaggio dettaglio numerico della suite né un esito esplicito del probe browser
 con una sola GET discovery; non attribuire tale prova manuale come completata.
+
+## Prova Keycloak reale di rotazione/riuso (realm effimero)
+
+La review del sorgente Keycloak `26.8.2` (`docs/toolchain.md`) conferma che
+`RealmRepresentation` espone `revokeRefreshToken` e `refreshTokenMaxReuse`; il
+provider OIDC valida il riuso solo quando `revokeRefreshToken` è true. Con false
+non c'è il gate server-side di reuse descritto da `TokenManager` e
+`AbstractRefreshTokenProvider`:
+[TokenManager 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java#L340),
+[AbstractRefreshTokenProvider 26.8.2](https://github.com/keycloak/keycloak/blob/26.8.2/services/src/main/java/org/keycloak/protocol/oidc/refresh/AbstractRefreshTokenProvider.java#L298).
+La configurazione attuale `Revoke Refresh Token: Disabled` non può dimostrare
+che un token vecchio venga rifiutato. Non modificare il realm esistente.
+
+Preparato un **realm separato e sacrificabile** `realm-axon-refresh-probe.json`
+con lo stesso client pubblico/redirect locale, nessun utente o segreto M2M,
+`accessTokenLifespan=120`, `revokeRefreshToken=true`, `refreshTokenMaxReuse=0`.
+Importarlo nell'istanza Keycloak locale come realm nuovo tramite Admin Console;
+creare lì un utente di test locale e password temporanea (non inviarla). Verificare
+nella UI/export locale che il realm importato riporti entrambi i valori; se non
+sono riconosciuti, fermarsi e non usare il realm `axon`.
+
+Dopo l'import, patch temporanea `prova-rotazione-locale.patch` su `axon-web`
+(già basata sul commit `9677bad`): sposta solo la configurazione integrated sul
+realm effimero e abilita il coordinatore solo in integrated. Verificati
+`git apply --check` e coerenza issuer/client; non committare questa patch.
+Avviare `npm run start:integrated`, fare login con l'utente del realm probe e
+attendere il primo refresh automatico. In Network, controllare localmente che
+la risposta di refresh sia 200 e confrontare localmente (senza copiare/esporre)
+il refresh token della risposta iniziale con quello della risposta rinnovata:
+atteso token nuovo/differente.
+
+Poi, prima di un successivo rinnovo, selezionare in Firefox Network la POST
+refresh appena riuscita e usare **Edit and Resend** sulla stessa richiesta,
+quindi inviarla una sola volta. È il vecchio token già consumato. Atteso `400`
+con `invalid_grant` (Max Reuse 0); la sessione Keycloak di test può essere
+invalidata intenzionalmente. Non esportare HAR, non copiare request/response,
+non usare terminale o clipboard per token. Se il browser non offre Edit and
+Resend, interrompere senza improvvisare un secondo metodo.
+
+Pulizia: fermare il server, rimuovere la patch temporanea con `git apply
+--reverse` e cancellare **solo** il realm `axon-refresh-probe` dalla Admin
+Console. Verificare che il realm `axon` originale sia rimasto inalterato. La
+prova aggiornata di discovery offline (un solo GET) va eseguita separatamente
+con `solo-prova-locale.patch`; non confondere il suo esito con la prova server.
+
+La patch temporary e il JSON non modificano i file realm di riferimento. Il test
+reale resta da eseguire dall'utente perché Keycloak locale non è raggiungibile
+nella sandbox; il replay può invalidare la sessione del solo realm probe.

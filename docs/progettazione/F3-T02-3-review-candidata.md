@@ -88,10 +88,23 @@ prova esaustiva di tutti gli errori interni o di comportamento browser reale.
 
 ## Rinvio prova di riuso nel Keycloak locale
 
-L'utente dispone di rinviare la prova di riuso, senza modificare o testare
-ulteriormente il realm per ora. Revoke Refresh Token resta disabilitato nella
-configurazione locale riferita. Il rinvio non approva la rotazione, non dimostra
-il rifiuto del riuso e non chiude F3-T02.3; deploy ancora bloccato.
+L'utente aveva disposto di rinviare la prova di riuso, senza modificare o testare
+ulteriormente il realm. Revoke Refresh Token risulta disabilitato nella
+configurazione locale riferita. Review del sorgente Keycloak `26.8.2` (immagine
+dev versionata in `docs/toolchain.md`): `RealmRepresentation` espone
+`revokeRefreshToken` e `refreshTokenMaxReuse`; `TokenManager` crea l'ID di riuso
+solo con revoca abilitata e `AbstractRefreshTokenProvider` esegue la validazione
+solo in quel caso. Quindi col realm corrente non si può dimostrare il rifiuto del
+replay; il campo omesso/non visualizzato non va considerato un default sicuro.
+
+Ora è stata predisposta, senza applicarla al realm esistente, una variante
+separata `axon-refresh-probe` con `revokeRefreshToken=true` e
+`refreshTokenMaxReuse=0`, configurazione client pubblico locale e nessun utente.
+JSON, patch integrated temporanea e procedura di import/prova/replay/cleanup sono
+in `docs/handover/F3-T02-3-candidata-no-retry-discovery/`. Questa prova resta a
+carico del browser/Keycloak locale; il replay può invalidare la sessione del
+solo realm disposable. Finché non eseguita, rotazione/replay server non sono
+verificati e F3-T02.3 resta aperto, deploy bloccato.
 
 ## Osservazione sandbox: letture concorrenti al momento del rinnovo
 
