@@ -61,3 +61,8 @@ una seconda POST al token endpoint anche dopo 10 secondi. Se il browser non offr
 il blocco URL, interrompere: non sostituirlo con Offline globale, che invalida
 prima la discovery. La prova resta simulata lato browser, non prova rotazione o
 riuso server.
+
+L'utente riferisce che la prova selettiva online, con comportamento come
+specificato, corrisponde al risultato atteso. Il dato viene registrato in forma
+qualitativa; non sono stati forniti conteggio e status della POST bloccata.
+La prova offline globale precedente resta inconclusiva per il refresh.
