@@ -24,9 +24,10 @@ dopo la scadenza, la verifica non concede più il token e serve un nuovo login.
 Non è stato approvato come comportamento definitivo. Refresh, rotazione e
 relativi errori asincroni/revoca senza iframe richiedono riprogettazione e prove
 in F3-T02.3; i risultati del PoC non sostituiscono quelli dell'integrazione.
-La decisione se accettare la sola parte storage di T02.2 con questa dipendenza
-esplicita spetta all'utente. Fino a tale decisione T02.2 resta aperto; in ogni
-caso il deploy resta bloccato fino alla risoluzione dei requisiti residui.
+L’utente ha accettato la conclusione della parte storage di T02.2 con questa
+dipendenza esplicita da T02.3. Tale decisione non approva come definitivo il
+comportamento senza refresh e non sblocca il deploy, che rimane bloccato fino
+alla risoluzione dei requisiti residui.
 
 L'istanza della libreria può emettere stato grezzo obsoleto dopo un errore di
 pulizia; la facciata può negare il token, ma non revoca richieste già inviate.
