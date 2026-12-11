@@ -56,3 +56,13 @@ quarantena non revoca richieste già arrivate o token sul server.
 
 Non abilitare il refresh, non cambiare il realm e non deployare sulla base di
 questo patch. F3-T02.3 resta aperto.
+
+## Prova locale riferita dall'utente
+
+Su `axon-web` `37aab49e3f838e4e3136a3a6c1975b5e9dc69651`, con il patch
+**temporaneo** di abilitazione locale, l'utente riferisce due refresh Keycloak
+HTTP 200 e sessione sempre autenticata; nessun token in storage o cookie SPA,
+nessun iframe OIDC inatteso e sessione persa al reload. Nella prova offline lo
+stato mostrato era «errore callback o storage» e non è stato osservato retry
+dopo il ritorno online. Questi risultati non provano revoca server, rotazione o
+riuso negato. La rimozione del patch temporaneo non è ancora stata confermata.
