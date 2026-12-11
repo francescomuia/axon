@@ -1,9 +1,12 @@
-# Review in corso della candidata refresh F3-T02.3
+# Review tecnica e consuntivo F3-T02.3
 
-Base esaminata `axon-web` `3bc9058bd5a592bdfcbce23fa4bc5a2607512629`.
-Non è un audit indipendente né un'approvazione di sicurezza. Refresh disabilitato
-fuori dai test, deploy bloccato. Le prove reali riferite dall'utente (due refresh
-HTTP 200, storage, reload e offline) sono documentate nel relativo handover.
+Cronologia della review della candidata refresh; i blocchi e i risultati intermedi
+nelle sezioni seguenti descrivono lo stato al momento della singola prova. Il
+consuntivo aggiornato è in fondo e il riepilogo operativo unico è
+[`docs/handover/F3-T02-3-consolidamento-oidc/README.md`](../handover/F3-T02-3-consolidamento-oidc/README.md).
+La validazione tecnica F3-T02.3 è conclusa sulla candidata; non è un audit
+indipendente né un'approvazione di rilascio. Refresh resta disabilitato fuori dai
+test; l'abilitazione e il deploy richiedono gate separati.
 
 ## Bloccante: teardown asincrono dopo completamento positivo
 
@@ -65,14 +68,11 @@ scelta esplicita e una prova controllata locale.
 
 ## Mitigazione proposta per il caso di teardown
 
-È stato preparato il patch sperimentale
-`docs/handover/F3-T02-3-guardia-teardown/`: sulla copia isolata il caso
-precedentemente rosso ora passa, come anche il test con libreria OIDC reale e
-teardown iniettato artificialmente attorno all'Observable. Suite: 172 test
-Angular, 3 boundary, lint e due build verdi. La mitigazione intercetta i casi
-testati, non garantisce di rilevare errori già soppressi dentro la libreria o
-subscription indipendenti; inoltre dipende dai dettagli di `Subscriber` RxJS.
-Blocco di attivazione/deploy e review restano aperti.
+La prima mitigazione guardia-teardown è stata superata da una prova successiva
+sugli errori storage del reset; i patch intermedi sono stati rimossi dalla
+cartella handover durante la pulizia finale. La loro cronologia e le evidenze
+restano descritte in questa review e nel handover finale in
+`docs/handover/F3-T02-3-consolidamento-oidc/README.md`.
 
 ## Nuova scoperta: errore storage interno al reset finale
 
@@ -100,17 +100,15 @@ replay; il campo omesso/non visualizzato non va considerato un default sicuro.
 Ora è stata predisposta, senza applicarla al realm esistente, una variante
 separata `axon-refresh-probe` con `revokeRefreshToken=true` e
 `refreshTokenMaxReuse=0`, configurazione client pubblico locale e nessun utente.
-JSON, patch integrated temporanea e procedura di import/prova/replay/cleanup sono
-in `docs/handover/F3-T02-3-candidata-no-retry-discovery/`. Questa prova resta a
-carico del browser/Keycloak locale; il replay può invalidare la sessione del
-solo realm disposable. Il probe è stato poi eseguito dall'utente: vedere la sezione «Consuntivo finale»
-in fondo a questa review. Le evidenze aggiornate prevalgono su questo stato
-storico di rinvio; l'abilitazione rilascio rimane un gate separato.
+Il JSON e la patch di probe effimero sono stati rimossi dopo l'esecuzione e la
+pulizia confermata. Il probe è stato eseguito dall'utente; vedere il consuntivo
+finale sotto. Le evidenze aggiornate prevalgono sullo storico rinvio;
+l'abilitazione rilascio rimane un gate separato.
 
 ## Osservazione sandbox: letture concorrenti al momento del rinnovo
 
 Caratterizzazione isolata, non inclusa nella suite candidata: tre chiamate
-concorrenti a `NewOidcFlowService.getAccessToken()` quando la finestra raggiunge
+concorrenti a `OidcSessionService.getAccessToken()` quando la finestra raggiunge
 la soglia avviano un solo refresh, ma tutte e tre restituiscono stringa vuota
 prima che la risposta refresh venga completata; anche dopo una risposta positiva
 quelle Promise restano vuote. Questo è fail-closed e coerente con i test che
