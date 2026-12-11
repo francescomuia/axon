@@ -41,9 +41,9 @@ loggarlo, persisterlo o esporlo ai consumer. La durata è relativa, non una
 scadenza assoluta pubblica; bisogna ancora definire un riferimento temporale
 prudente e gestire clock, sospensione e risposte mancanti/malformate.
 
-La proposta per il futuro coordinatore è richiedere una durata valida e
-strettamente positiva per ogni risultato di login/rinnovo, fallendo chiuso con
-nuovo login se non è disponibile. Questo aggiungerebbe un requisito di prodotto
-rispetto a provider che omettono la durata: è da concordare prima di applicarlo.
+L’utente ha accettato di richiedere una durata valida e strettamente positiva
+per ogni risultato di login/rinnovo, fallendo chiuso con nuovo login se non è
+disponibile. Questo aggiunge un requisito di prodotto rispetto ai provider che
+omettono la durata; la decisione non è ancora implementata nel frontend.
 Sono necessarie prove con la risposta effettiva di Keycloak, senza condividere
 payload. F3-T02.3 resta aperto e il deploy bloccato.

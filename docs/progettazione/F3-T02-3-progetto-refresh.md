@@ -70,6 +70,18 @@ in `axon-web` prima che le verifiche siano completate.** La parte storage di T02
   callback, header o payload. Nessuna promessa sulla cancellazione persistente
   se il browser rifiuta `removeItem`.
 
+### Durata del token: decisione accettata
+
+L’utente ha accettato di richiedere una durata `expires_in` valida e
+strettamente positiva a ogni login e rinnovo. Se è assente o non valida, la SPA
+nega la sessione e richiede un nuovo login; il comportamento definitivo va
+implementato e verificato, non è ancora attivo. Questo vincolo può escludere
+provider che omettono la durata. Non riutilizzare la precedente scadenza come
+se appartenesse al nuovo token. La durata relativa non è una scadenza assoluta:
+il riferimento temporale prudente e i casi di sospensione/clock restano da
+progettare e provare. L'oggetto dell'API pubblica può contenere token e non va
+loggato, persistito o esposto.
+
 ### Guasto di rete o timeout: decisione accettata
 
 Una richiesta potrebbe essere arrivata a Keycloak e aver ruotato il refresh
