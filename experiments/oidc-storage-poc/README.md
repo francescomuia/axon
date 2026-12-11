@@ -105,7 +105,25 @@ caratterizzazione del rischio, **non** un test di sicurezza superato. Non
 riproduce il preciso fallimento di `clearTransaction()` dopo un callback nel
 frontend e non esercita il servizio di `axon-web`.
 
-Resta da costruire il test di callback con provider e chiavi fittizi, e da
+Il test di callback con chiavi fittizie è descritto sotto; resta da
 verificare una correzione fail-closed nel frontend con `isAuthenticated$`,
 accesso ai token e refresh. Non usare questa diagnostica come autorizzazione al
 deploy.
+
+## Callback firmato e pulizia in errore
+
+`test/signed-callback.test.mjs` usa un backend HTTP fittizio in memoria,
+una chiave RSA generata a ogni esecuzione e un ID token firmato RS256. La
+libreria reale carica discovery e JWKS e gestisce un callback con stato,
+nonce e verifier fittizi precaricati; il backend verifica anche il verifier
+inviato al token endpoint. Il controllo con JWKS diversa rifiuta il token.
+Non è un test del redirect iniziale o di un vero server OIDC.
+
+Dopo il callback valido, un secondo scenario inserisce una chiave temporanea,
+fa fallire `removeItem` durante `clearTransaction`, poi ripristina lo storage
+e chiama `clear`. Il test osserva token di accesso vuoto, ma ultima emissione
+`isAuthenticated$` ancora true. Il ramo dell'app è **modellato nel test**:
+non esegue `NewOidcFlowService` di `axon-web`, non verifica URL o refresh e
+non dimostra il comportamento in caso di errore permanente. Il test documenta
+il problema, non una soluzione; resta necessario un test del frontend e una
+correzione fail-closed prima dell'uso in produzione.
