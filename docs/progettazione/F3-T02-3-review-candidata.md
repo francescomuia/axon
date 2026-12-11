@@ -73,3 +73,15 @@ Angular, 3 boundary, lint e due build verdi. La mitigazione intercetta i casi
 testati, non garantisce di rilevare errori già soppressi dentro la libreria o
 subscription indipendenti; inoltre dipende dai dettagli di `Subscriber` RxJS.
 Blocco di attivazione/deploy e review restano aperti.
+
+## Nuova scoperta: errore storage interno al reset finale
+
+La mitigazione della sola guardia è risultata insufficiente: con libreria OIDC
+reale e backend simulato, un errore forzato di `getItem` o `removeItem` durante
+`resetSilentRenewRunning` è stato osservato ma la quarantena non scattava. Il
+vecchio patch `F3-T02-3-guardia-teardown` è quindi superato e non va applicato.
+La candidata consolidata `F3-T02-3-candidata-teardown-storage` aggiunge
+quarantena e notifica per gli errori dell'adapter e verifica la quarantena
+prima di rendere disponibile il token. I due casi iniettati ora passano sulla
+copia isolata; 177 test Angular, 3 boundary, lint e due build verdi. Non è
+prova esaustiva di tutti gli errori interni o di comportamento browser reale.

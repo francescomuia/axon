@@ -1,5 +1,10 @@
 # F3-T02.3 — guardia sperimentale del teardown
 
+> **Superato: non applicare questo patch.** Un test successivo con libreria
+> reale ha individuato errori di storage nel reset finale non rilevati dalla
+> sola guardia. Usare la candidata consolidata in
+> `docs/handover/F3-T02-3-candidata-teardown-storage/`.
+
 Patch basato su `axon-web` **3bc9058bd5a592bdfcbce23fa4bc5a2607512629**.
 Affronta il caso individuato nella review: il risultato positivo non viene
 pubblicato fino alla pulizia osservabile della subscription e alla fine della

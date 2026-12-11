@@ -1,0 +1,686 @@
+diff --git a/src/app/auth/auth-security-storage.ts b/src/app/auth/auth-security-storage.ts
+index 7267ffb..373c633 100644
+--- a/src/app/auth/auth-security-storage.ts
++++ b/src/app/auth/auth-security-storage.ts
+@@ -1,5 +1,6 @@
+ import { Injectable } from '@angular/core';
+ import { AbstractSecurityStorage } from 'angular-auth-oidc-client';
++import { Subject } from 'rxjs';
+ 
+ import { SplitStore } from './split-store.mjs';
+ 
+@@ -7,14 +8,21 @@ import { SplitStore } from './split-store.mjs';
+ export class AuthSecurityStorage extends AbstractSecurityStorage {
+   private instance: SplitStore | undefined;
+   private quarantined = false;
++  private readonly quarantineEvent = new Subject<void>();
++  readonly quarantine$ = this.quarantineEvent.asObservable();
+ 
+   get isQuarantined(): boolean {
+     return this.quarantined;
+   }
+ 
+   quarantine(): void {
++    if (this.quarantined) return;
+     this.quarantined = true;
+-    this.instance?.discardMemory();
++    try {
++      this.instance?.discardMemory();
++    } finally {
++      this.quarantineEvent.next();
++    }
+   }
+ 
+   private get store(): SplitStore {
+@@ -23,23 +31,50 @@ export class AuthSecurityStorage extends AbstractSecurityStorage {
+ 
+   override read(key: string): string | null {
+     if (this.quarantined) return null;
+-    return this.store.read(key);
++    try {
++      return this.store.read(key);
++    } catch (error) {
++      this.quarantine();
++      throw error;
++    }
+   }
+ 
+   override write(key: string, value: string): void {
+     if (this.quarantined) throw new Error('Storage OIDC non disponibile');
+-    this.store.write(key, value);
++    try {
++      this.store.write(key, value);
++    } catch (error) {
++      // Alcune subscription interne possono sopprimere l'eccezione: l'errore
++      // deve restare visibile al gate anche dopo il completamento apparente.
++      this.quarantine();
++      throw error;
++    }
+   }
+ 
+   override remove(key: string): void {
+-    this.store.remove(key);
++    try {
++      this.store.remove(key);
++    } catch (error) {
++      this.quarantine();
++      throw error;
++    }
+   }
+ 
+   override clear(): void {
+-    this.store.clear();
++    try {
++      this.store.clear();
++    } catch (error) {
++      this.quarantine();
++      throw error;
++    }
+   }
+ 
+   clearTransaction(): void {
+-    this.store.clearTransaction();
++    try {
++      this.store.clearTransaction();
++    } catch (error) {
++      this.quarantine();
++      throw error;
++    }
+   }
+ }
+diff --git a/src/app/auth/auth-security-storage-fault.spec.ts b/src/app/auth/auth-security-storage-fault.spec.ts
+new file mode 100644
+index 0000000..e30328e
+--- /dev/null
++++ b/src/app/auth/auth-security-storage-fault.spec.ts
+@@ -0,0 +1,40 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { AuthSecurityStorage } from './auth-security-storage';
++
++describe('AuthSecurityStorage fail-closed', () => {
++  afterEach(() => {
++    vi.restoreAllMocks();
++    sessionStorage.clear();
++  });
++  it.each(['getItem', 'removeItem'] as const)(
++    'guasto %s scarta memoria e notifica una volta',
++    (method) => {
++      const storage = new AuthSecurityStorage();
++      storage.write('test', JSON.stringify({ authzData: 'token-fittizio' }));
++      const notifications = vi.fn();
++      storage.quarantine$.subscribe(notifications);
++      vi.spyOn(Storage.prototype, method).mockImplementation(() => {
++        throw new DOMException('errore-fittizio', 'SecurityError');
++      });
++      if (method === 'getItem') expect(() => storage.read('test')).toThrow();
++      else
++        expect(() =>
++          storage.write('test', JSON.stringify({ authzData: 'altro-fittizio' })),
++        ).toThrow();
++      expect(storage.isQuarantined).toBe(true);
++      expect(storage.read('test')).toBeNull();
++      storage.quarantine();
++      expect(notifications).toHaveBeenCalledOnce();
++    },
++  );
++  it('rimozione fallita viene segnalata e mette in quarantena', () => {
++    const storage = new AuthSecurityStorage();
++    storage.write('test', JSON.stringify({ authzData: 'token-fittizio' }));
++    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
++      throw new Error('errore-fittizio');
++    });
++    expect(() => storage.remove('test')).toThrow();
++    expect(storage.isQuarantined).toBe(true);
++    expect(storage.read('test')).toBeNull();
++  });
++});
+diff --git a/src/app/auth/new-oidc-flow.service.ts b/src/app/auth/new-oidc-flow.service.ts
+index 13e6a18..745fbcc 100644
+--- a/src/app/auth/new-oidc-flow.service.ts
++++ b/src/app/auth/new-oidc-flow.service.ts
+@@ -51,6 +51,13 @@ export class NewOidcFlowService {
+       window.removeEventListener('pageshow', recheck);
+       this.revoke();
+     });
++    this.storage.quarantine$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
++      // Nega subito la UI; non annullare la subscription OIDC rientrando nel suo teardown.
++      this.epoch++;
++      this.authenticatedState.next(false);
++      this.status = 'callback-error';
++      queueMicrotask(() => this.refreshSession?.revoke());
++    });
+     this.oidc.isAuthenticated$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+       next: (result) => {
+         if (!result.isAuthenticated) this.revoke();
+@@ -162,6 +169,7 @@ export class NewOidcFlowService {
+               this.authenticatedState.next(false);
+               this.status = 'callback-error';
+             },
++            () => !this.storage.isQuarantined,
+           );
+           this.refreshSession = session;
+           session.start(duration, anchor);
+diff --git a/src/app/auth/new-oidc-flow.service.spec.ts b/src/app/auth/new-oidc-flow.service.spec.ts
+index 657730b..114f276 100644
+--- a/src/app/auth/new-oidc-flow.service.spec.ts
++++ b/src/app/auth/new-oidc-flow.service.spec.ts
+@@ -22,6 +22,7 @@ describe('NewOidcFlowService', () => {
+     clearTransaction: ReturnType<typeof vi.fn>;
+     quarantine: ReturnType<typeof vi.fn>;
+     isQuarantined: boolean;
++    quarantine$: Subject<void>;
+   };
+ 
+   beforeEach(() => {
+@@ -46,6 +47,7 @@ describe('NewOidcFlowService', () => {
+       clearTransaction: vi.fn(),
+       quarantine: vi.fn(),
+       isQuarantined: false,
++      quarantine$: new Subject<void>(),
+     };
+ 
+     TestBed.configureTestingModule({
+diff --git a/src/app/auth/new-oidc-flow.integration.spec.ts b/src/app/auth/new-oidc-flow.integration.spec.ts
+index 3cd1273..f932779 100644
+--- a/src/app/auth/new-oidc-flow.integration.spec.ts
++++ b/src/app/auth/new-oidc-flow.integration.spec.ts
+@@ -6,12 +6,13 @@ import {
+   OidcSecurityService,
+   provideAuth,
+ } from 'angular-auth-oidc-client';
+-import { firstValueFrom, map, of, throwError, Subject, switchMap } from 'rxjs';
++import { firstValueFrom, map, of, throwError, Subject, switchMap, Observable } from 'rxjs';
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+ import { createHash, generateKeyPairSync, sign, webcrypto } from 'node:crypto';
+ import { inspect } from 'node:util';
+ 
+ import { AuthSecurityStorage } from './auth-security-storage';
++import { SplitStore } from './split-store.mjs';
+ import { IntegratedRefreshExperiment } from './refresh-integration.experimental';
+ import { RefreshCoordinator } from './refresh-coordinator.experimental';
+ import { RefreshSessionExperiment } from './refresh-session.experimental';
+@@ -462,6 +463,8 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+     refreshResponse.complete();
+     expect(await pending).toBe('errore');
+     expect(storage.isQuarantined).toBe(true);
++    expect(await firstValueFrom(flow.authenticated$)).toBe(false);
++    expect(flow.status).toBe('callback-error');
+     expect(await flow.getAccessToken()).toBe('');
+     expect(await firstValueFrom(oidc.getAccessToken('test'))).toBe('');
+     expect(await firstValueFrom(oidc.getRefreshToken('test'))).toBe('');
+@@ -495,6 +498,8 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+     refreshResponse.complete();
+     expect(emitted).toBe(false);
+     expect(storage.isQuarantined).toBe(true);
++    expect(await firstValueFrom(flow.authenticated$)).toBe(false);
++    expect(flow.status).toBe('callback-error');
+     expect(await flow.getAccessToken()).toBe('');
+     expect(await firstValueFrom(oidc.getAccessToken('test'))).toBe('');
+     expect(await firstValueFrom(oidc.getRefreshToken('test'))).toBe('');
+@@ -1139,4 +1144,157 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+       expect(await firstValueFrom(oidc.getAccessToken('test'))).toBe('');
+     },
+   );
++  it('composizione con libreria reale: teardown simulato fallito dopo risposta nega token', async () => {
++    const { flow, oidc, storage, refreshResponse } = await setup(false, true, true);
++    await flow.initialize();
++    let elapsed = 0;
++    const anchor = { wallMs: 1_700_000_000_000, monotonicMs: 1000 };
++    const now = () => ({
++      wallMs: anchor.wallMs + elapsed,
++      monotonicMs: anchor.monotonicMs + elapsed,
++    });
++    const teardown = vi.fn(() => {
++      throw new Error('teardown-fittizio');
++    });
++    const refresh = () =>
++      new Observable<unknown>((subscriber) => {
++        const inner = oidc
++          .forceRefreshSession(undefined, 'test')
++          .pipe(
++            switchMap((result) =>
++              result.isAuthenticated ? oidc.getAuthenticationResult('test') : of(null),
++            ),
++            map((result) => result?.expires_in),
++          )
++          .subscribe(subscriber);
++        return () => {
++          inner.unsubscribe();
++          teardown();
++        };
++      });
++    const session = new IntegratedRefreshExperiment(
++      now,
++      refresh,
++      () => flow.getAccessToken(),
++      () => storage.quarantine(),
++      1000,
++    );
++    session.start(300, anchor);
++    elapsed = 270_000;
++    session.recheck();
++    refreshResponse.next(
++      new HttpResponse({
++        status: 200,
++        url: `${issuer}/token`,
++        body: {
++          access_token: 'accesso-rinnovato-fittizio',
++          refresh_token: 'refresh-rinnovato-fittizio',
++          token_type: 'Bearer',
++          expires_in: 300,
++        },
++      }),
++    );
++    refreshResponse.complete();
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    expect(teardown).toHaveBeenCalledOnce();
++    expect(storage.isQuarantined).toBe(true);
++    expect(await session.getAccessToken()).toBe('');
++    expect(await firstValueFrom(oidc.getAccessToken('test'))).toBe('');
++  });
++  it('candidata: scrittura reset finale della libreria reale che fallisce nega la sessione', async () => {
++    const { flow, oidc, storage, refreshResponse, setElapsed } = await setup(
++      false,
++      true,
++      true,
++      false,
++      true,
++    );
++    await flow.initialize();
++    const originalWrite = SplitStore.prototype.write;
++    const originalRemove = Storage.prototype.removeItem;
++    let inFinalReset = false;
++    let failures = 0;
++    vi.spyOn(SplitStore.prototype, 'write').mockImplementation(function (
++      this: SplitStore,
++      key,
++      value,
++    ) {
++      inFinalReset = JSON.parse(value).storageSilentRenewRunning === '';
++      try {
++        return originalWrite.call(this, key, value);
++      } finally {
++        inFinalReset = false;
++      }
++    });
++    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
++      if (inFinalReset) {
++        failures++;
++        throw new DOMException('errore-teardown-storage-fittizio', 'SecurityError');
++      }
++      return originalRemove.call(this, key);
++    });
++    setElapsed(270_000);
++    expect(await flow.getAccessToken()).toBe('');
++    refreshResponse.next(
++      new HttpResponse({
++        status: 200,
++        url: `${issuer}/token`,
++        body: {
++          access_token: 'accesso-rinnovato-fittizio',
++          refresh_token: 'refresh-rinnovato-fittizio',
++          token_type: 'Bearer',
++          expires_in: 300,
++        },
++      }),
++    );
++    refreshResponse.complete();
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    expect(failures).toBeGreaterThan(0);
++    expect(storage.isQuarantined).toBe(true);
++    expect(await firstValueFrom(flow.authenticated$)).toBe(false);
++    expect(flow.status).toBe('callback-error');
++    expect(await flow.getAccessToken()).toBe('');
++    expect(await firstValueFrom(oidc.getAccessToken('test'))).toBe('');
++  });
++  it('candidata: lettura storage fallita nel reset finale della libreria nega sessione', async () => {
++    const { flow, oidc, storage, refreshResponse, setElapsed } = await setup(
++      false,
++      true,
++      true,
++      false,
++      true,
++    );
++    await flow.initialize();
++    const originalGet = Storage.prototype.getItem;
++    let failures = 0;
++    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
++      if (new Error().stack?.includes('resetSilentRenewRunning')) {
++        failures++;
++        throw new DOMException('lettura-fittizia', 'SecurityError');
++      }
++      return originalGet.call(this, key);
++    });
++    setElapsed(270_000);
++    expect(await flow.getAccessToken()).toBe('');
++    refreshResponse.next(
++      new HttpResponse({
++        status: 200,
++        url: `${issuer}/token`,
++        body: {
++          access_token: 'accesso-rinnovato-fittizio',
++          refresh_token: 'refresh-rinnovato-fittizio',
++          token_type: 'Bearer',
++          expires_in: 300,
++        },
++      }),
++    );
++    refreshResponse.complete();
++    await new Promise((resolve) => setTimeout(resolve, 0));
++    expect(failures).toBeGreaterThan(0);
++    expect(storage.isQuarantined).toBe(true);
++    expect(await firstValueFrom(flow.authenticated$)).toBe(false);
++    expect(flow.status).toBe('callback-error');
++    expect(await flow.getAccessToken()).toBe('');
++    expect(await firstValueFrom(oidc.getAccessToken('test'))).toBe('');
++  });
+ });
+diff --git a/src/app/auth/refresh-integration.experimental.ts b/src/app/auth/refresh-integration.experimental.ts
+index c4340f9..f99db44 100644
+--- a/src/app/auth/refresh-integration.experimental.ts
++++ b/src/app/auth/refresh-integration.experimental.ts
+@@ -1,4 +1,5 @@
+-import { Observable, map, single } from 'rxjs';
++import { Observable, map } from 'rxjs';
++import { guardRefreshResult } from './guard-refresh-result.experimental';
+ import { type ClockSample, type LifetimeWindowExperiment } from './lifetime-window.experimental';
+ import { createRefreshWindowExperiment } from './refresh-policy.experimental';
+ import { RefreshCoordinator } from './refresh-coordinator.experimental';
+@@ -20,12 +21,12 @@ export class IntegratedRefreshExperiment {
+     quarantine: () => void,
+     timeoutMs: number,
+     private readonly onRevoked: () => void = () => undefined,
++    private readonly storageAvailable: () => boolean = () => true,
+   ) {
+     this.coordinator = new RefreshCoordinator(
+       () => {
+         this.pendingDuration = undefined;
+-        return startRefresh().pipe(
+-          single(),
++        return guardRefreshResult(startRefresh()).pipe(
+           map((duration) => {
+             // Un numero viene validato nuovamente costruendo la nuova finestra.
+             this.pendingDuration = duration;
+@@ -49,11 +50,17 @@ export class IntegratedRefreshExperiment {
+   }
+ 
+   async getAccessToken(): Promise<string> {
+-    if (this.state !== 'active' || !this.checkWindow()) return '';
++    if (this.state !== 'active' || !this.storageAvailable() || !this.checkWindow()) return '';
+     const epoch = this.epoch;
+     try {
+       const token = await this.readToken();
+-      if (this.state !== 'active' || epoch !== this.epoch || !this.checkWindow()) return '';
++      if (
++        this.state !== 'active' ||
++        epoch !== this.epoch ||
++        !this.storageAvailable() ||
++        !this.checkWindow()
++      )
++        return '';
+       return token;
+     } catch {
+       this.revoke();
+@@ -145,7 +152,7 @@ export class IntegratedRefreshExperiment {
+     void this.coordinator.refresh().then(
+       (valid) => {
+         if (this.state !== 'refreshing' || this.epoch !== epoch) return;
+-        if (!valid) {
++        if (!valid || !this.storageAvailable()) {
+           this.revoke();
+           return;
+         }
+diff --git a/src/app/auth/refresh-integration.spec.ts b/src/app/auth/refresh-integration.spec.ts
+index f16cb23..f5376df 100644
+--- a/src/app/auth/refresh-integration.spec.ts
++++ b/src/app/auth/refresh-integration.spec.ts
+@@ -1,4 +1,4 @@
+-import { Subject } from 'rxjs';
++import { Observable, Subject } from 'rxjs';
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+ import { IntegratedRefreshExperiment } from './refresh-integration.experimental';
+ const base = { wallMs: 1_700_000_000_000, monotonicMs: 1000 };
+@@ -139,4 +139,64 @@ describe('composizione sperimentale refresh', () => {
+     expect(quarantine).toHaveBeenCalledOnce();
+     expect(start).not.toHaveBeenCalled();
+   });
++  it('revoca su teardown della sottoscrizione che lancia', async () => {
++    vi.useFakeTimers();
++    let time = 0;
++    const quarantine = vi.fn();
++    const source = new Subject<unknown>();
++    const sourceWithError = () =>
++      new Observable<unknown>((subscriber) => {
++        const sub = source.subscribe(subscriber);
++        return () => {
++          sub.unsubscribe();
++          throw new Error('teardown-fittizio');
++        };
++      });
++    const session = new IntegratedRefreshExperiment(
++      () => at(time),
++      sourceWithError,
++      async () => 'token-fittizio',
++      quarantine,
++      1000,
++    );
++    session.start(120, at(0));
++    time = 96_000;
++    await vi.advanceTimersByTimeAsync(96_000);
++    session.revoke();
++    expect(quarantine).toHaveBeenCalledOnce();
++    expect(await session.getAccessToken()).toBe('');
++  });
++
++  it('non concede token se il teardown fallisce dopo risultato positivo', async () => {
++    vi.useFakeTimers();
++    let time = 0;
++    const source = new Subject<unknown>();
++    const quarantine = vi.fn();
++    const teardown = vi.fn(() => {
++      throw new Error('teardown-fittizio');
++    });
++    const session = new IntegratedRefreshExperiment(
++      () => at(time),
++      () =>
++        new Observable<unknown>((subscriber) => {
++          const sub = source.subscribe(subscriber);
++          return () => {
++            sub.unsubscribe();
++            teardown();
++          };
++        }),
++      async () => 'token-fittizio',
++      quarantine,
++      1000,
++    );
++    session.start(120, at(0));
++    time = 96_000;
++    await vi.advanceTimersByTimeAsync(96_000);
++    source.next(120);
++    source.complete();
++    await vi.advanceTimersByTimeAsync(0);
++    expect(teardown).toHaveBeenCalledOnce();
++    expect(await session.getAccessToken()).toBe('');
++    expect(quarantine).toHaveBeenCalledOnce();
++  });
+ });
+diff --git a/src/app/auth/guard-refresh-result.experimental.ts b/src/app/auth/guard-refresh-result.experimental.ts
+new file mode 100644
+index 0000000..db3e481
+--- /dev/null
++++ b/src/app/auth/guard-refresh-result.experimental.ts
+@@ -0,0 +1,67 @@
++import { Observable, Subscriber } from 'rxjs';
++
++// Isola il caso in cui una sorgente termina prima che siano registrati tutti i
++// teardown. Non garantisce la rilevazione di errori soppressi all'interno di
++// operatori o subscription gestite indipendentemente dalla libreria OIDC.
++export function guardRefreshResult(source: Observable<unknown>): Observable<unknown> {
++  return new Observable((destination) => {
++    let seen = false;
++    let value: unknown;
++    let failed = false;
++    let sourceCompleted = false;
++
++    class Guard extends Subscriber<unknown> {
++      protected override _next(next: unknown): void {
++        if (seen) {
++          failed = true;
++          destination.error(new Error('Risultato refresh ambiguo'));
++          return;
++        }
++        seen = true;
++        value = next;
++      }
++      protected override _error(): void {
++        failed = true;
++        try {
++          this.unsubscribe();
++        } catch {
++          /* già fallito */
++        }
++        destination.error(new Error('Refresh non riuscito'));
++      }
++      protected override _complete(): void {
++        sourceCompleted = true;
++        try {
++          this.unsubscribe();
++        } catch {
++          failed = true;
++        }
++        // La subscribe potrebbe non avere ancora installato tutti i teardown.
++        queueMicrotask(() => {
++          if (destination.closed) return;
++          if (failed || !seen) destination.error(new Error('Risultato refresh non valido'));
++          else {
++            destination.next(value);
++            destination.complete();
++          }
++        });
++      }
++    }
++
++    const guard = new Guard();
++    destination.add(() => {
++      try {
++        guard.unsubscribe();
++      } catch (error) {
++        failed = true;
++        throw error;
++      }
++    });
++    try {
++      source.subscribe(guard);
++    } catch {
++      failed = true;
++      if (!sourceCompleted) destination.error(new Error('Avvio refresh non riuscito'));
++    }
++  });
++}
+diff --git a/src/app/auth/guard-refresh-result.spec.ts b/src/app/auth/guard-refresh-result.spec.ts
+new file mode 100644
+index 0000000..4a28a35
+--- /dev/null
++++ b/src/app/auth/guard-refresh-result.spec.ts
+@@ -0,0 +1,100 @@
++import { Observable, Subject, map, switchMap, of } from 'rxjs';
++import { describe, expect, it, vi } from 'vitest';
++import { guardRefreshResult } from './guard-refresh-result.experimental';
++
++describe('guardia sperimentale risultato refresh', () => {
++  it('accetta un valore dopo completamento e teardown sincrono', async () => {
++    const events: string[] = [];
++    const source = new Observable<number>((s) => {
++      s.next(120);
++      s.complete();
++      return () => {
++        events.push('teardown');
++      };
++    });
++    guardRefreshResult(source).subscribe({
++      next: () => events.push('success'),
++      error: () => events.push('error'),
++    });
++    await Promise.resolve();
++    expect(events).toEqual(['teardown', 'success']);
++  });
++  it('nega se teardown registrato dopo completamento sincrono lancia', async () => {
++    const events: string[] = [];
++    const source = new Observable<number>((s) => {
++      s.next(120);
++      s.complete();
++      return () => {
++        events.push('teardown');
++        throw new Error('dato-fittizio');
++      };
++    });
++    guardRefreshResult(source).subscribe({
++      next: () => events.push('success'),
++      error: () => events.push('error'),
++    });
++    await Promise.resolve();
++    expect(events).toEqual(['teardown', 'error']);
++  });
++  it('nega con teardown che lancia attraverso operatori map e switchMap', async () => {
++    const events: string[] = [];
++    const source = new Subject<number>();
++    const provider = new Observable<number>((s) => {
++      const sub = source.subscribe(s);
++      return () => {
++        sub.unsubscribe();
++        events.push('teardown');
++        throw new Error('dato-fittizio');
++      };
++    }).pipe(
++      switchMap((n) => of(n)),
++      map((n) => n),
++    );
++    guardRefreshResult(provider).subscribe({
++      next: () => events.push('success'),
++      error: () => events.push('error'),
++    });
++    source.next(120);
++    source.complete();
++    await Promise.resolve();
++    expect(events).toEqual(['teardown', 'error']);
++  });
++  it('nega nessun valore, più valori e propaga cancellazione', async () => {
++    const empty = vi.fn(),
++      multiple = vi.fn(),
++      cleanup = vi.fn(),
++      next = vi.fn();
++    guardRefreshResult(new Observable((s) => s.complete())).subscribe({ error: empty });
++    guardRefreshResult(
++      new Observable((s) => {
++        s.next(1);
++        s.next(2);
++        s.complete();
++      }),
++    ).subscribe({ error: multiple });
++    const subscription = guardRefreshResult(new Observable(() => cleanup)).subscribe({ next });
++    subscription.unsubscribe();
++    await Promise.resolve();
++    expect(empty).toHaveBeenCalledOnce();
++    expect(multiple).toHaveBeenCalledOnce();
++    expect(cleanup).toHaveBeenCalledOnce();
++    expect(next).not.toHaveBeenCalled();
++  });
++  it('nega teardown annidato dentro switchMap', async () => {
++    const events: string[] = [];
++    const inner = new Observable<number>((s) => {
++      s.next(120);
++      s.complete();
++      return () => {
++        events.push('teardown');
++        throw new Error('dato-fittizio');
++      };
++    });
++    guardRefreshResult(of(1).pipe(switchMap(() => inner))).subscribe({
++      next: () => events.push('success'),
++      error: () => events.push('error'),
++    });
++    await Promise.resolve();
++    expect(events).toEqual(['teardown', 'error']);
++  });
++});
