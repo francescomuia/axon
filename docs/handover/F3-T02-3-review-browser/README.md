@@ -91,3 +91,15 @@ Non rimuove la correzione permanente. La prova locale non sblocca il deploy:
 restano review completa, prove di sospensione/errori e decisione esplicita di
 abilitazione. Gli errori asincroni della libreria e le condizioni storage non
 sono dimostrati esaustivamente; le richieste già inviate non sono revocate.
+
+## Risultati della prova locale riferiti dall'utente
+
+Con il patch temporaneo di prova, l'utente riferisce: due rinnovi Keycloak
+locali HTTP 200 e sessione autenticata; nessun token in storage o cookie SPA,
+nessun iframe OIDC inatteso e sessione persa al reload. Nella prova Offline,
+lo stato riportato è «errore callback o storage» e non è stato osservato retry
+al ritorno Online. Questi risultati non dimostrano la rotazione effettiva, né
+la revoca sul server o l'esito di tutti i possibili errori. L'applicazione e il
+push della correzione permanente, nonché la rimozione del patch temporaneo,
+non sono ancora stati confermati dall'utente. Restano aperte revisione di
+sicurezza, prove browser aggiuntive e decisione di abilitazione; deploy bloccato.
