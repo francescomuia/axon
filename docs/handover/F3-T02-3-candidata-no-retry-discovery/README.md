@@ -48,3 +48,11 @@ Dopo il probe fermare il server, rimuovere solo la patch locale con `git apply
 pushare codice/test della candidata se tutti i controlli passano. Questi test
 non provano rotazione/rifiuto riuso server, revoca server, risposta tardiva
 Keycloak, o comportamento in tutti i browser. Deploy ancora bloccato.
+
+## Esito applicazione utente
+
+L'utente riferisce di aver pushato la candidata discovery e che tutti i controlli
+sono passati. Il superproject remoto punta `axon-web` a
+`9677bad82902c8ca96d77c9a049bf30b68c071d4`. L'utente non ha fornito in questo
+messaggio dettaglio numerico della suite né un esito esplicito del probe browser
+con una sola GET discovery; non attribuire tale prova manuale come completata.
