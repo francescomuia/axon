@@ -30,3 +30,10 @@ non è prova browser/Keycloak né garanzia rispetto a future versioni della
 libreria. La patch non attiva refresh nell'app, non dimostra rotazione/riuso,
 sospensione/ripresa o revoca server. Tali punti restano aperti; deploy resta
 bloccato.
+
+## Risultati utente
+
+L'utente ha applicato e pushato la patch su `axon-web` al commit
+`97b238f8685603e72e6f1dc75abd6c267528cb38`, confermando 181 test Angular,
+3 boundary, lint e build default/integrated verdi. La prova browser/Keycloak,
+la rotazione/riuso e sospensione/ripresa restano fuori da questa verifica.
