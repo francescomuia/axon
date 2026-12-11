@@ -62,3 +62,14 @@ stata modificata. I due rinnovi riusciti non costituiscono prova di rotazione
 o di invalidazione dei token precedenti. La verifica del comportamento reale
 rimane aperta; qualsiasi modifica alle impostazioni del realm richiede una
 scelta esplicita e una prova controllata locale.
+
+## Mitigazione proposta per il caso di teardown
+
+È stato preparato il patch sperimentale
+`docs/handover/F3-T02-3-guardia-teardown/`: sulla copia isolata il caso
+precedentemente rosso ora passa, come anche il test con libreria OIDC reale e
+teardown iniettato artificialmente attorno all'Observable. Suite: 172 test
+Angular, 3 boundary, lint e due build verdi. La mitigazione intercetta i casi
+testati, non garantisce di rilevare errori già soppressi dentro la libreria o
+subscription indipendenti; inoltre dipende dai dettagli di `Subscriber` RxJS.
+Blocco di attivazione/deploy e review restano aperti.
