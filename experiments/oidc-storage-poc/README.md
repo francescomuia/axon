@@ -151,3 +151,32 @@ in T02.2 e progettarlo e testarlo in T02.3; ciò cambierebbe il comportamento
 attuale del frontend e non è ancora implementato né approvato. Le richieste già
 partite non possono essere considerate annullate solo perché lo stato locale
 è stato pulito. I vincoli di sicurezza e il divieto di deploy restano invariati.
+
+
+## F3-T02.3 — caratterizzazione iniziale del refresh esplicito
+
+L'utente ha approvato l'esperimento con coordinatore applicativo e la politica
+prudente: su errore o risposta ambigua niente retry automatico, sessione SPA
+revocata e nuovo login. `test/manual-refresh.test.mjs` **non implementa ancora
+il coordinatore né esegue il servizio di axon-web**: caratterizza soltanto
+l'API pubblica della libreria con `silentRenew: false`, provider HTTP in
+memoria e token fittizi.
+
+- Due `forceRefreshSession()` sequenziali sono riuscite; il provider simulato
+  richiede ogni volta il refresh token precedente e restituisce quello nuovo.
+  Sono state osservate due richieste di refresh, nessun iframe nel DOM e nessun
+  token fittizio nello storage di sessione. La risposta di refresh simulata non
+  include un nuovo ID token: non copre altri formati di risposta.
+- Per un `HttpErrorResponse` fittizio con status 0 dopo consumo simulato del
+  refresh, l'Observable ha emesso errore e, nel caso provato, access/refresh
+  token della libreria risultano vuoti e stato grezzo non autenticato. Non
+  generalizzare a tutte le forme di timeout, rete o errori di pulizia.
+- Cancellando la sottoscrizione a una risposta ritardata controllata dal test,
+  la risposta successiva non ha cambiato i token in memoria nel caso provato.
+  Non dimostra annullamento sul server, né sicurezza di altre subscription o
+  backend reali: il provider simulato aveva già consumato il token.
+
+`npm test`: 13 test verdi; `npm run build`: verde. Mancano coordinatore,
+concorrenza, revoca, timer, errori di storage e risposta tardiva nel flusso
+reale, prove con Keycloak e rotazione effettiva. Nessuna patch per axon-web,
+nessuna approvazione al deploy.

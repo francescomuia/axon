@@ -1,7 +1,7 @@
 # F3-T02.3 — proposta di riprogettazione del refresh OIDC
 
-**Stato: proposta da discutere; non implementare né abilitare il refresh prima
-che le decisioni e le verifiche siano completate.** La parte storage di T02.2
+**Stato: esperimento isolato approvato dall’utente; non abilitare il refresh
+in `axon-web` prima che le verifiche siano completate.** La parte storage di T02.2
 è stata accettata con dipendenza da T02.3; il deploy rimane bloccato.
 
 ## Vincoli e fatti
@@ -70,11 +70,11 @@ che le decisioni e le verifiche siano completate.** La parte storage di T02.2
   callback, header o payload. Nessuna promessa sulla cancellazione persistente
   se il browser rifiuta `removeItem`.
 
-### Guasto di rete o timeout: decisione richiesta
+### Guasto di rete o timeout: decisione accettata
 
 Una richiesta potrebbe essere arrivata a Keycloak e aver ruotato il refresh
- token, anche se la risposta è andata persa. Riprovare automaticamente con il
-vecchio token può provocare riuso o invalidazione. **Proposta prudente:** su
+token, anche se la risposta è andata persa. Riprovare automaticamente con il
+vecchio token può provocare riuso o invalidazione. **Decisione dell’utente:** su
 qualsiasi errore di refresh o risposta ambigua, revocare la sessione della SPA,
 non ritentare il refresh automaticamente e richiedere nuovo login. È più sicuro
 ma interrompe l'utente anche per guasti di rete transitori. Il logout sul
