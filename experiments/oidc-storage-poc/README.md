@@ -180,3 +180,30 @@ memoria e token fittizi.
 concorrenza, revoca, timer, errori di storage e risposta tardiva nel flusso
 reale, prove con Keycloak e rotazione effettiva. Nessuna patch per axon-web,
 nessuna approvazione al deploy.
+
+### Prototipo isolato di coordinamento e risposta tardiva
+
+`refresh-experiment/coordinator.mjs` è un modello sperimentale, non importato
+nell'app e **da non applicare ad axon-web**. Con operazioni fittizie, i test
+verificano single-flight nella stessa istanza, nessun retry dopo errore,
+revoca prima o durante una richiesta, risultato tardivo negato e indicazione
+di pulizia fallita. Non pianifica timer, non gestisce l'accesso ai token, non
+cancella una richiesta in corso e una Promise che non termina può lasciare i
+chiamanti in attesa: non è un'implementazione completa.
+
+Due test aggiuntivi accoppiano il prototipo alla libreria reale e a un provider
+HTTP in memoria che ritarda la risposta dopo aver simulato il consumo del
+refresh token. Con `storage.clear()` riuscito, nel caso provato il risultato
+applicativo è negato e i token grezzi sono vuoti. Quando invece la funzione di
+quarantena è **interamente sostituita da un'eccezione**, senza eseguire alcuna
+pulizia e senza annullare la sottoscrizione, una risposta tardiva riscrive i
+nuovi token nella libreria, mentre il prototipo resta revocato e nega l'esito.
+Questa è una simulazione estrema, non la prova che l'adapter di axon-web fallisca
+così: dimostra che il solo controllo di generazione non ferma effetti interni.
+Nessuna richiesta già giunta al server può essere considerata annullata.
+
+`npm test`: 20 test verdi; `npm run build`: verde. Occorre caratterizzare
+l'annullamento e la quarantena con il vero adapter e il servizio di axon-web,
+con errori storage effettivi, risposte tardive, gestione attese e timer; poi
+verificare Keycloak reale e rotazione. Il refresh rimane disabilitato in
+axon-web e il deploy bloccato.

@@ -150,3 +150,54 @@ test('unsubscribe su refresh sospeso: risposta simulata tardiva non viene applic
     assert.equal(await firstValueFrom(ctx.oidc.getRefreshToken('test')), 'refresh-fittizio-0');
   } finally { ctx.app.destroy(); }
 });
+
+test('caratterizzazione: risultato tardivo dopo revoca senza annullare la sottoscrizione', async () => {
+  const ctx = await setup(false, false, 'delayed');
+  try {
+    assert.equal((await callback(ctx)).isAuthenticated, true);
+    const { RefreshExperiment } = await import('../refresh-experiment/coordinator.mjs');
+    const coordinator = new RefreshExperiment({
+      refresh: () => firstValueFrom(ctx.oidc.forceRefreshSession(undefined, 'test')).then(result => result.isAuthenticated),
+      quarantine: () => ctx.storage.clear(),
+    });
+    const pending = coordinator.refreshOnce();
+    await Promise.resolve();
+    assert.deepEqual(ctx.refreshInputs, ['refresh-fittizio-0']);
+    coordinator.revoke();
+    ctx.response.next(new HttpResponse({ status: 200, url: `${issuer}/token`, body: {
+      access_token: 'accesso-fittizio-1', refresh_token: 'refresh-fittizio-1', token_type: 'Bearer', expires_in: 300,
+    }}));
+    ctx.response.complete();
+    assert.equal(await pending, false);
+    assert.equal(coordinator.active, false);
+    // Caratterizza anche lo stato grezzo: non equivale a sicurezza della facciata.
+    assert.equal(await firstValueFrom(ctx.oidc.getAccessToken('test')), '');
+    assert.equal(await firstValueFrom(ctx.oidc.getRefreshToken('test')), '');
+  } finally { ctx.app.destroy(); }
+});
+
+
+test('caratterizzazione: pulizia interamente fallita non impedisce scritture tardive della libreria', async () => {
+  const ctx = await setup(false, false, 'delayed');
+  try {
+    assert.equal((await callback(ctx)).isAuthenticated, true);
+    const { RefreshExperiment } = await import('../refresh-experiment/coordinator.mjs');
+    const coordinator = new RefreshExperiment({
+      refresh: () => firstValueFrom(ctx.oidc.forceRefreshSession(undefined, 'test')).then(result => result.isAuthenticated),
+      quarantine: () => { throw new Error('errore-fittizio'); },
+    });
+    const pending = coordinator.refreshOnce();
+    await Promise.resolve();
+    assert.deepEqual(ctx.refreshInputs, ['refresh-fittizio-0']);
+    coordinator.revoke();
+    ctx.response.next(new HttpResponse({ status: 200, url: `${issuer}/token`, body: {
+      access_token: 'accesso-fittizio-1', refresh_token: 'refresh-fittizio-1', token_type: 'Bearer', expires_in: 300,
+    }}));
+    ctx.response.complete();
+    assert.equal(await pending, false);
+    assert.equal(coordinator.active, false);
+    assert.equal(coordinator.cleanupFailed, true);
+    assert.equal(await firstValueFrom(ctx.oidc.getAccessToken('test')), 'accesso-fittizio-1');
+    assert.equal(await firstValueFrom(ctx.oidc.getRefreshToken('test')), 'refresh-fittizio-1');
+  } finally { ctx.app.destroy(); }
+});
