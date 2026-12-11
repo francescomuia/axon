@@ -65,4 +65,4 @@ HTTP 200 e sessione sempre autenticata; nessun token in storage o cookie SPA,
 nessun iframe OIDC inatteso e sessione persa al reload. Nella prova offline lo
 stato mostrato era «errore callback o storage» e non è stato osservato retry
 dopo il ritorno online. Questi risultati non provano revoca server, rotazione o
-riuso negato. La rimozione del patch temporaneo non è ancora stata confermata.
+riuso negato. L'utente conferma di aver rimosso il patch temporaneo dopo la prova.
