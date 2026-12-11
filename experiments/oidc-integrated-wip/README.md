@@ -18,3 +18,12 @@ orologi, eccezioni storage e più rotazioni con libreria reale. Riesaminare
 attentamente ogni percorso asincrono e fallimento, compresa la pulizia che può
 lanciare. Non è dimostrato che la classe WIP sia sicura: i test attuali non
 sono esaustivi. Non abilita refresh né modifica `axon-web` applicato.
+
+## Review successiva
+
+`refresh-integration-review.spec.ts` contiene due casi diagnostici aggiunti
+sulla base web `3bc9058`: la revoca con teardown che lancia passa, mentre il
+teardown che lancia dopo un completamento positivo porta al rilascio del token
+fittizio e il test fail-closed fallisce. Consultare
+`docs/progettazione/F3-T02-3-review-candidata.md`. Il file non è una correzione
+né una suite da applicare a web per l'uso operativo.

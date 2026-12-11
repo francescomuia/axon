@@ -1,0 +1,53 @@
+# Review in corso della candidata refresh F3-T02.3
+
+Base esaminata `axon-web` `3bc9058bd5a592bdfcbce23fa4bc5a2607512629`.
+Non è un audit indipendente né un'approvazione di sicurezza. Refresh disabilitato
+fuori dai test, deploy bloccato. Le prove reali riferite dall'utente (due refresh
+HTTP 200, storage, reload e offline) sono documentate nel relativo handover.
+
+## Bloccante: teardown asincrono dopo completamento positivo
+
+Nella copia isolata ho aggiunto due test di composizione che simulano un
+Observable con teardown che lancia. Alla revoca esplicita il test passa: il
+token è negato e viene chiamata la quarantena. Invece, se la sorgente emette
+una durata valida e poi completa, il test verifica che il teardown sia stato
+chiamato e abbia lanciato, ma la sessione concede ugualmente il token fittizio:
+il test che si aspetta fail-closed **fallisce**.
+
+Il caso usa intenzionalmente un Observable simulato, non dimostra che questo
+esatto teardown avvenga con la libreria reale o con Keycloak. Dimostra però che
+la combinazione corrente di composizione/coordinatore non garantisce il
+fail-closed per questo tipo di errore. Non attribuire sicurezza al solo catch
+su `unsubscribe`: il completamento e la pulizia coinvolgono anche subscription
+interne RxJS. Serve una soluzione verificata e una nuova caratterizzazione con
+la libreria reale prima di considerare l'abilitazione.
+
+Riproduzione: su copia isolata di web alla base indicata, sostituire
+`src/app/auth/refresh-integration.spec.ts` con il file di lavoro
+`experiments/oidc-integrated-wip/refresh-integration-review.spec.ts`
+dell'ombrello e lanciare `npx ng test --watch=false
+--include='**/refresh-integration.spec.ts'`. L'ultimo test fallisce (7 verdi,
+1 rosso). Il file è un test diagnostico, **non una correzione**, non applicarlo
+alla copia operativa per poi committare una suite rossa.
+
+## Ulteriori limiti e gate
+
+- La finestra confronta l'avanzamento dei due clock locali, non prova che l'ora
+  del browser sia corretta rispetto a Keycloak; cambiamenti coerenti di entrambi
+  e sospensione dipendono dal comportamento del browser. Resta la prova reale.
+- La quarantena nega l'accesso della SPA ma non annulla operazioni già inviate,
+  non dimostra revoca server e non garantisce pulizia di storage che fallisce.
+- Le due rotazioni simulate nei test e i due rinnovi reali riusciti non provano
+  rifiuto del riuso del refresh token precedente. Il realm di riferimento non
+  specifica `revokeRefreshToken` né `refreshTokenMaxReuse`; non inferire default
+  o configurazione effettiva del realm avviato.
+- Restano da verificare configurazione effettiva, comportamento sul riuso,
+  risposta a revoca Keycloak, storage/browser, più schede e la copertura degli
+  errori asincroni; l'eventuale test di riuso modifica lo stato della sessione e
+  va fatto solo con utente di test locale e senza condividere credenziali.
+- Timeout 10 secondi e invalidazione quando la risposta consuma la successiva
+  soglia sono sperimentali. `authenticated$` rimane informazione UI; i
+  consumer devono passare dal gate `getAccessToken()`, non dalle API OIDC.
+
+Fino alla risoluzione del bloccante e ai gate concordati, non abilitare il
+refresh e non considerare F3-T02.3 completato.
