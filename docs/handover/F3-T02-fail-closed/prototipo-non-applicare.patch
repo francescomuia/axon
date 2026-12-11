@@ -1,0 +1,283 @@
+diff --git a/src/app/auth/split-store.mjs b/src/app/auth/split-store.mjs
+index 1842fb4..6e234ed 100644
+--- a/src/app/auth/split-store.mjs
++++ b/src/app/auth/split-store.mjs
+@@ -51,6 +51,9 @@ export class SplitStore {
+     else this.session.removeItem(PREFIX + key);
+     this.memory.set(key, memory);
+   }
++  discardMemory() {
++    this.memory.clear();
++  }
+   remove(key) {
+     try {
+       this.session.removeItem(PREFIX + key);
+diff --git a/src/app/auth/split-store.d.mts b/src/app/auth/split-store.d.mts
+index a550203..b5724b2 100644
+--- a/src/app/auth/split-store.d.mts
++++ b/src/app/auth/split-store.d.mts
+@@ -2,6 +2,7 @@ export class SplitStore {
+   constructor(session: Storage);
+   read(key: string): string | null;
+   write(key: string, value: string): void;
++  discardMemory(): void;
+   remove(key: string): void;
+   clear(): void;
+   clearTransaction(): void;
+diff --git a/src/app/auth/auth-security-storage.ts b/src/app/auth/auth-security-storage.ts
+index bfb8450..fca2230 100644
+--- a/src/app/auth/auth-security-storage.ts
++++ b/src/app/auth/auth-security-storage.ts
+@@ -6,16 +6,28 @@ import { SplitStore } from './split-store.mjs';
+ @Injectable()
+ export class AuthSecurityStorage extends AbstractSecurityStorage {
+   private instance: SplitStore | undefined;
++  private quarantined = false;
++
++  get isQuarantined(): boolean {
++    return this.quarantined;
++  }
++
++  quarantine(): void {
++    this.quarantined = true;
++    this.instance?.discardMemory();
++  }
+ 
+   private get store(): SplitStore {
+     return (this.instance ??= new SplitStore(window.sessionStorage));
+   }
+ 
+   override read(key: string): string | null {
++    if (this.quarantined) return null;
+     return this.store.read(key);
+   }
+ 
+   override write(key: string, value: string): void {
++    if (this.quarantined) return;
+     this.store.write(key, value);
+   }
+ 
+diff --git a/src/app/auth/new-oidc-flow.service.ts b/src/app/auth/new-oidc-flow.service.ts
+index 17d5a39..107cec2 100644
+--- a/src/app/auth/new-oidc-flow.service.ts
++++ b/src/app/auth/new-oidc-flow.service.ts
+@@ -1,6 +1,7 @@
+-import { inject, Injectable } from '@angular/core';
++import { DestroyRef, inject, Injectable } from '@angular/core';
++import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+ import { OidcSecurityService } from 'angular-auth-oidc-client';
+-import { firstValueFrom, switchMap } from 'rxjs';
++import { BehaviorSubject, firstValueFrom, switchMap } from 'rxjs';
+ 
+ import { AuthSecurityStorage } from './auth-security-storage';
+ 
+@@ -13,7 +14,52 @@ export class NewOidcFlowService {
+   private readonly oidc = inject(OidcSecurityService);
+   private readonly storage = inject(AuthSecurityStorage);
+ 
++  private readonly destroyRef = inject(DestroyRef);
++  private readonly authenticatedState = new BehaviorSubject(false);
++  readonly authenticated$ = this.authenticatedState.asObservable();
++  private epoch = 0;
++
++  constructor() {
++    this.oidc.isAuthenticated$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
++      next: (result) => {
++        if (!result.isAuthenticated) this.revoke();
++      },
++      error: () => this.failClosed(),
++    });
++  }
++
++  private revoke(): void {
++    this.epoch++;
++    this.authenticatedState.next(false);
++    if (this.status === 'authenticated') this.status = 'idle';
++  }
++
++  private failClosed(): void {
++    this.revoke();
++    this.storage.quarantine();
++    this.status = 'callback-error';
++  }
++
++  async getAccessToken(): Promise<string> {
++    if (!this.authenticatedState.value || this.storage.isQuarantined) return '';
++    const epoch = this.epoch;
++    try {
++      const token = await firstValueFrom(this.oidc.getAccessToken());
++      return this.authenticatedState.value && !this.storage.isQuarantined && this.epoch === epoch
++        ? token
++        : '';
++    } catch {
++      this.failClosed();
++      return '';
++    }
++  }
++
+   async initialize(): Promise<void> {
++    this.revoke();
++    if (this.storage.isQuarantined) {
++      this.status = 'callback-error';
++      return;
++    }
+     const url = new URL(window.location.href);
+     const isCallback = url.searchParams.has('code') || url.searchParams.has('error');
+ 
+@@ -21,7 +67,7 @@ export class NewOidcFlowService {
+       try {
+         this.storage.clearTransaction();
+       } catch {
+-        this.status = 'callback-error';
++        this.failClosed();
+       }
+       return;
+     }
+@@ -49,10 +95,11 @@ export class NewOidcFlowService {
+ 
+     if (authenticated) {
+       this.status = 'authenticated';
++      this.authenticatedState.next(true);
+       return;
+     }
+ 
+-    this.status = 'callback-error';
++    this.failClosed();
+ 
+     try {
+       this.storage.clear();
+@@ -62,13 +109,18 @@ export class NewOidcFlowService {
+   }
+ 
+   startLogin(): void {
++    this.revoke();
++    if (this.storage.isQuarantined) {
++      this.status = 'callback-error';
++      throw new Error('Impossibile avviare il login OIDC');
++    }
+     this.status = 'idle';
+ 
+     try {
+       this.storage.clear();
+       this.oidc.authorize();
+     } catch {
+-      this.status = 'callback-error';
++      this.failClosed();
+ 
+       try {
+         this.storage.clear();
+diff --git a/src/app/auth/new-oidc-flow.service.spec.ts b/src/app/auth/new-oidc-flow.service.spec.ts
+index d7ccdec..13b1c10 100644
+--- a/src/app/auth/new-oidc-flow.service.spec.ts
++++ b/src/app/auth/new-oidc-flow.service.spec.ts
+@@ -1,6 +1,6 @@
+ import { TestBed } from '@angular/core/testing';
+ import { OidcSecurityService } from 'angular-auth-oidc-client';
+-import { of, throwError } from 'rxjs';
++import { BehaviorSubject, Subject, firstValueFrom, of, throwError } from 'rxjs';
+ import { beforeEach, describe, expect, it, vi } from 'vitest';
+ 
+ import { AuthSecurityStorage } from './auth-security-storage';
+@@ -11,11 +11,15 @@ describe('NewOidcFlowService', () => {
+     preloadAuthWellKnownDocument: ReturnType<typeof vi.fn>;
+     checkAuth: ReturnType<typeof vi.fn>;
+     authorize: ReturnType<typeof vi.fn>;
++    isAuthenticated$: BehaviorSubject<{ isAuthenticated: boolean }>;
++    getAccessToken: ReturnType<typeof vi.fn>;
+   };
+ 
+   let storage: {
+     clear: ReturnType<typeof vi.fn>;
+     clearTransaction: ReturnType<typeof vi.fn>;
++    quarantine: ReturnType<typeof vi.fn>;
++    isQuarantined: boolean;
+   };
+ 
+   beforeEach(() => {
+@@ -25,11 +29,17 @@ describe('NewOidcFlowService', () => {
+       preloadAuthWellKnownDocument: vi.fn().mockReturnValue(of({})),
+       checkAuth: vi.fn().mockReturnValue(of({ isAuthenticated: true })),
+       authorize: vi.fn(),
++      isAuthenticated$: new BehaviorSubject<{ isAuthenticated: boolean }>({
++        isAuthenticated: false,
++      }),
++      getAccessToken: vi.fn().mockReturnValue(of('token-fittizio')),
+     };
+ 
+     storage = {
+       clear: vi.fn(),
+       clearTransaction: vi.fn(),
++      quarantine: vi.fn(),
++      isQuarantined: false,
+     };
+ 
+     TestBed.configureTestingModule({
+@@ -144,4 +154,25 @@ describe('NewOidcFlowService', () => {
+     expect(flow.status).toBe('callback-error');
+     expect(oidc.checkAuth).not.toHaveBeenCalled();
+   });
++  it('revoca la sessione quando la libreria segnala logout', async () => {
++    window.history.replaceState(null, '', '/?code=codice-fittizio');
++    const flow = TestBed.inject(NewOidcFlowService);
++    await flow.initialize();
++    expect(await firstValueFrom(flow.authenticated$)).toBe(true);
++    expect(await flow.getAccessToken()).toBe('token-fittizio');
++    oidc.isAuthenticated$.next({ isAuthenticated: false });
++    expect(await firstValueFrom(flow.authenticated$)).toBe(false);
++    expect(await flow.getAccessToken()).toBe('');
++  });
++  it('nega una lettura token in corso quando la sessione viene revocata', async () => {
++    window.history.replaceState(null, '', '/?code=codice-fittizio');
++    const result = new Subject<string>();
++    oidc.getAccessToken.mockReturnValue(result);
++    const flow = TestBed.inject(NewOidcFlowService);
++    await flow.initialize();
++    const pending = flow.getAccessToken();
++    oidc.isAuthenticated$.next({ isAuthenticated: false });
++    result.next('token-fittizio');
++    expect(await pending).toBe('');
++  });
+ });
+diff --git a/src/app/auth/new-oidc-flow.integration.spec.ts b/src/app/auth/new-oidc-flow.integration.spec.ts
+index 54bc9e1..871a7f6 100644
+--- a/src/app/auth/new-oidc-flow.integration.spec.ts
++++ b/src/app/auth/new-oidc-flow.integration.spec.ts
+@@ -111,6 +111,8 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+   it('accetta il callback firmato e pulisce transazione e URL', async () => {
+     const { storage, oidc, flow, requests } = await setup();
+     await flow.initialize();
++    expect(await firstValueFrom(flow.authenticated$)).toBe(true);
++    expect(await flow.getAccessToken()).toBe('accesso-fittizio');
+     expect(flow.status).toBe('authenticated');
+     expect((await firstValueFrom(oidc.isAuthenticated$)).isAuthenticated).toBe(true);
+     expect(await firstValueFrom(oidc.getAccessToken('test'))).toBe('accesso-fittizio');
+@@ -132,10 +134,16 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+   });
+   it('caratterizza lo stato non invalidato quando la pulizia fallisce', async () => {
+     const { storage, oidc, flow, requests } = await setup();
++    const emissions: boolean[] = [];
++    const subscription = flow.authenticated$.subscribe((value) => emissions.push(value));
+     vi.spyOn(storage, 'clearTransaction').mockImplementation(() => {
+       throw new Error('errore-fittizio');
+     });
+     await flow.initialize();
++    expect(emissions).not.toContain(true);
++    expect(await firstValueFrom(flow.authenticated$)).toBe(false);
++    expect(await flow.getAccessToken()).toBe('');
++    subscription.unsubscribe();
+     expect(flow.status).toBe('callback-error');
+     expect(requests).toContain(`POST ${issuer}/token`);
+     expect(requests).toContain(`GET ${issuer}/jwks`);
+@@ -158,8 +166,11 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+     });
+     await flow.initialize();
+     expect(flow.status).toBe('callback-error');
++    expect(storage.isQuarantined).toBe(true);
++    expect(await firstValueFrom(flow.authenticated$)).toBe(false);
++    expect(await flow.getAccessToken()).toBe('');
+     await new Promise((resolve) => setTimeout(resolve, 3500));
+-    expect(requests).toContain('refresh-observed');
++    expect(requests).not.toContain('refresh-observed');
+   }, 8000);
+ 
+   it('caratterizza un errore persistente di removeItem con refresh attivo', async () => {
