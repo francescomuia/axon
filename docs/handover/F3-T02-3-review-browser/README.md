@@ -99,7 +99,9 @@ locali HTTP 200 e sessione autenticata; nessun token in storage o cookie SPA,
 nessun iframe OIDC inatteso e sessione persa al reload. Nella prova Offline,
 lo stato riportato è «errore callback o storage» e non è stato osservato retry
 al ritorno Online. Questi risultati non dimostrano la rotazione effettiva, né
-la revoca sul server o l'esito di tutti i possibili errori. L'applicazione e il
-push della correzione permanente, nonché la rimozione del patch temporaneo,
-non sono ancora stati confermati dall'utente. Restano aperte revisione di
+la revoca sul server o l'esito di tutti i possibili errori. L'utente conferma di aver applicato e pushato la correzione permanente; il
+commit web `3bc9058bd5a592bdfcbce23fa4bc5a2607512629` modifica i due file
+della correzione. Nel commit remoto `app.config.ts` non abilita la candidata
+e la diagnostica riporta refresh disattivato: il patch temporaneo non vi
+risulta presente. Restano aperte revisione di
 sicurezza, prove browser aggiuntive e decisione di abilitazione; deploy bloccato.
