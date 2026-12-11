@@ -85,3 +85,10 @@ quarantena e notifica per gli errori dell'adapter e verifica la quarantena
 prima di rendere disponibile il token. I due casi iniettati ora passano sulla
 copia isolata; 177 test Angular, 3 boundary, lint e due build verdi. Non è
 prova esaustiva di tutti gli errori interni o di comportamento browser reale.
+
+## Rinvio prova di riuso nel Keycloak locale
+
+L'utente dispone di rinviare la prova di riuso, senza modificare o testare
+ulteriormente il realm per ora. Revoke Refresh Token resta disabilitato nella
+configurazione locale riferita. Il rinvio non approva la rotazione, non dimostra
+il rifiuto del riuso e non chiude F3-T02.3; deploy ancora bloccato.
