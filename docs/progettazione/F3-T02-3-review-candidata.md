@@ -103,8 +103,9 @@ separata `axon-refresh-probe` con `revokeRefreshToken=true` e
 JSON, patch integrated temporanea e procedura di import/prova/replay/cleanup sono
 in `docs/handover/F3-T02-3-candidata-no-retry-discovery/`. Questa prova resta a
 carico del browser/Keycloak locale; il replay può invalidare la sessione del
-solo realm disposable. Finché non eseguita, rotazione/replay server non sono
-verificati e F3-T02.3 resta aperto, deploy bloccato.
+solo realm disposable. Il probe è stato poi eseguito dall'utente: vedere la sezione «Consuntivo finale»
+in fondo a questa review. Le evidenze aggiornate prevalgono su questo stato
+storico di rinvio; l'abilitazione rilascio rimane un gate separato.
 
 ## Osservazione sandbox: letture concorrenti al momento del rinnovo
 
@@ -125,9 +126,28 @@ il coordinatore esistente; nessun token viene restituito durante l'attesa.
 
 L'utente ha eseguito il replay del refresh token precedente in Keycloak locale
 sul realm temporaneo e riferisce `invalid_grant` con descrizione
-`Maximum allowed refresh token reuse exceeded`. È evidenza che quel Keycloak ha
-rifiutato il token riutilizzato nella configurazione di prova. Non è noto il
-codice HTTP esatto e non si conserva alcun token. La rotazione (token nuovo
-diverso nella prima risposta), prova discovery offline sulla candidata aggiornata,
-sospensione/ripresa e cleanup realm/patch vanno registrati separatamente; F3-T02.3
-non si chiude ancora.
+`Maximum allowed refresh token reuse exceeded`; il token refresh rinnovato era
+diverso da quello del login. Il codice HTTP non è noto e nessun token è stato
+condiviso. Vedere il consuntivo finale in fondo: discovery offline, sospensione/
+ripresa e cleanup sono stati confermati dall'utente.
+
+## Consuntivo finale F3-T02.3
+
+L'utente conferma sulla candidata `axon-web` `9677bad82902c8ca96d77c9a049bf30b68c071d4`:
+
+- refresh reale riuscito con token rinnovato diverso dal token iniziale;
+- riuso manuale del token precedente rifiutato dal Keycloak locale: `invalid_grant`,
+  descrizione `Maximum allowed refresh token reuse exceeded`;
+- discovery offline: un solo GET, zero POST token e nessun retry dopo il ritorno
+  Online;
+- sospensione/ripresa con esito atteso;
+- rimozione patch temporanea e cancellazione del realm effimero confermate.
+
+L'utente ha inoltre riferito controlli automatici verdi sulla candidata. Queste
+prove chiudono la validazione tecnica del sotto-task. Non si conserva alcun
+segreto né token. Il refresh resta disabilitato nella configurazione permanente:
+abilitazione fuori test e deploy richiedono approvazione di rilascio separata.
+La facciata restituisce vuoto alle letture concorrenti durante il refresh; è una
+scelta fail-closed osservata e documentata, non una promessa che richieste API
+concorrenti attendano. L'interceptor applicativo T02.4 dovrà gestire questo caso
+prima di abilitare il refresh nel prodotto.

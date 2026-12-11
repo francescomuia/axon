@@ -53,9 +53,8 @@ Keycloak, o comportamento in tutti i browser. Deploy ancora bloccato.
 
 L'utente riferisce di aver pushato la candidata discovery e che tutti i controlli
 sono passati. Il superproject remoto punta `axon-web` a
-`9677bad82902c8ca96d77c9a049bf30b68c071d4`. L'utente non ha fornito in questo
-messaggio dettaglio numerico della suite né un esito esplicito del probe browser
-con una sola GET discovery; non attribuire tale prova manuale come completata.
+`9677bad82902c8ca96d77c9a049bf30b68c071d4`. L'esito browser dettagliato è
+riportato nel consuntivo finale sotto.
 
 ## Prova Keycloak reale di rotazione/riuso (realm effimero)
 
@@ -114,18 +113,24 @@ La patch temporary e il JSON non modificano i file realm di riferimento. Il test
 reale resta da eseguire dall'utente perché Keycloak locale non è raggiungibile
 nella sandbox; il replay può invalidare la sessione del solo realm probe.
 
-## Esito utente: replay Keycloak
+## Esito finale riferito dall'utente
 
-L'utente riferisce che il probe nel realm effimero ha avuto l'esito atteso; il
-replay della POST refresh ha restituito il body:
+L'utente conferma: il refresh riuscito ha restituito un refresh token diverso da
+quello del login; il replay del token consumato ha restituito:
 
 ```json
 {"error":"invalid_grant","error_description":"Maximum allowed refresh token reuse exceeded"}
 ```
 
-Questo conferma il rifiuto server-side del refresh token riutilizzato nel test
-locale. Non è stato riferito il codice HTTP né è stato condiviso alcun token.
-Il risultato non dimostra da solo che la risposta del primo refresh contenesse
-un token diverso: non registrare tale confronto come verificato senza conferma
-esplicita. Resta inoltre da confermare la pulizia della patch locale e del realm
-effimero.
+Il codice HTTP non è stato fornito e nessun token è stato condiviso. Conferma
+inoltre che il probe offline sulla candidata aggiornata ha avuto l'esito atteso
+(un solo GET discovery, nessuna POST refresh e nessun retry dopo Online), che la
+prova sospensione/ripresa è passata e che la patch temporanea e il realm
+`axon-refresh-probe` sono stati rimossi. Il realm persistente `axon` non è stato
+modificato.
+
+Queste evidenze chiudono la validazione tecnica F3-T02.3 della candidata. Non
+autorizzano da sole l'abilitazione del refresh fuori dai test o un deploy; resta
+un gate di rilascio separato. La lettura concorrente del token durante refresh
+rimane fail-closed (stringa vuota) come documentato nella review e va gestita
+prima dell'integrazione HTTP consumer.
