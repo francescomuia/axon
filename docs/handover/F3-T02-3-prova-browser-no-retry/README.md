@@ -42,3 +42,22 @@ git status --short
 La patch non cambia la config permanente. Risultato manuale richiesto: conteggio
 POST refresh, status, UI; se dopo il ritorno online si è osservata una POST.
 Non inviare credenziali, token, cookie o HAR.
+
+## Correzione dopo la prima prova utente
+
+L'utente ha messo il browser completamente Offline e osservato tre GET al
+`/.well-known/openid-configuration` falliti `NS_ERROR_OFFLINE`, senza POST token.
+Questo non verifica la policy refresh: il client interroga discovery prima di
+inviare il grant refresh, quindi la sequenza è fallita prima del token endpoint.
+Le GET ripetute sono probabilmente retry del discovery (non refresh); non
+conteggiarle come tentativi POST.
+
+Per una prova mirata, restare Online e usare Network Monitor per bloccare SOLO
+l'URL token Keycloak (di norma `/realms/axon/protocol/openid-connect/token`),
+lasciando accessibile `/.well-known/openid-configuration`. Dopo nuovo login e
+prima della finestra rinnovo, bloccare la richiesta POST al token endpoint;
+attendersi un errore rete locale e verificare che il blocco/interceptor impedisca
+una seconda POST al token endpoint anche dopo 10 secondi. Se il browser non offre
+il blocco URL, interrompere: non sostituirlo con Offline globale, che invalida
+prima la discovery. La prova resta simulata lato browser, non prova rotazione o
+riuso server.
