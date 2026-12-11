@@ -82,6 +82,16 @@ il riferimento temporale prudente e i casi di sospensione/clock restano da
 progettare e provare. L'oggetto dell'API pubblica può contenere token e non va
 loggato, persistito o esposto.
 
+### Divergenza o incertezza degli orologi: decisione accettata
+
+Se il tempo non può essere valutato in modo affidabile, ad esempio per
+regressione o divergenza degli orologi dopo sospensione, l’utente accetta di
+negare il token, revocare la sessione della SPA e richiedere un nuovo login.
+Questo può interrompere una sessione legittima. La policy non è ancora collegata
+all'app: tolleranza, margine di rinnovo, condizioni di rilevamento e casi di
+durata breve restano da definire e verificare sui browser. La richiesta di
+login non garantisce logout o revoca di token sul server.
+
 ### Guasto di rete o timeout: decisione accettata
 
 Una richiesta potrebbe essere arrivata a Keycloak e aver ruotato il refresh

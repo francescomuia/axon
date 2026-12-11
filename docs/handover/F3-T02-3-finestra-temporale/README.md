@@ -48,8 +48,10 @@ ritardi consentiti dall'ambiente.
 L'ordine temporale dell'anchor dipende dal chiamante, non è verificabile dal
 modello. I due orologi possono avanzare diversamente durante sospensione o
 cambio dell'ora; l'invalidazione prudente può interrompere un utente legittimo.
-Non sono definiti né i valori del margine/tolleranza né la politica utente
-quando il tempo diventa incerto o una durata è troppo breve. Prima del
+L'utente ha accettato di negare il token, revocare la sessione SPA e richiedere
+nuovo login quando il tempo diventa incerto. La policy non è ancora collegata
+all'app. Non sono definiti valori del margine/tolleranza né il comportamento
+per una durata troppo breve. Prima del
 collegamento servirà decidere questi comportamenti e verificare clock, browser,
 visibilità e rete su casi reali. La finestra non sostituisce la validazione
 OIDC della libreria o del backend e non dimostra la scadenza lato server.
