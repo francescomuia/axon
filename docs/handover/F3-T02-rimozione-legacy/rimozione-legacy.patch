@@ -1,0 +1,439 @@
+diff --git a/package.json b/package.json
+index 27cc976..add5a6a 100644
+--- a/package.json
++++ b/package.json
+@@ -25,7 +25,6 @@
+     "@angular/platform-browser": "^22.3.0",
+     "@angular/router": "^22.3.0",
+     "angular-auth-oidc-client": "22.0.3",
+-    "angular-oauth2-oidc": "^22.0.2",
+     "rxjs": "~7.8.0",
+     "tslib": "^2.3.0"
+   },
+diff --git a/package-lock.json b/package-lock.json
+index a7ee273..9cdd5a6 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -15,7 +15,6 @@
+         "@angular/platform-browser": "^22.3.0",
+         "@angular/router": "^22.3.0",
+         "angular-auth-oidc-client": "22.0.3",
+-        "angular-oauth2-oidc": "^22.0.2",
+         "rxjs": "~7.8.0",
+         "tslib": "^2.3.0"
+       },
+@@ -4578,19 +4577,6 @@
+         "typescript-eslint": "^8.0.0"
+       }
+     },
+-    "node_modules/angular-oauth2-oidc": {
+-      "version": "22.0.2",
+-      "resolved": "https://registry.npmjs.org/angular-oauth2-oidc/-/angular-oauth2-oidc-22.0.2.tgz",
+-      "integrity": "sha512-MDzmf0quLVnsCzVp/G7Pr6YTSMoMMo62u8QFqJzM3madQmWV5JI4dMppvuTPswH+4V2gx4zPXdCjnn8ikVZX+A==",
+-      "license": "MIT",
+-      "dependencies": {
+-        "tslib": "^2.5.2"
+-      },
+-      "peerDependencies": {
+-        "@angular/common": ">=22.0.0",
+-        "@angular/core": ">=22.0.0"
+-      }
+-    },
+     "node_modules/ansi-escapes": {
+       "version": "7.3.0",
+       "resolved": "https://registry.npmjs.org/ansi-escapes/-/ansi-escapes-7.3.0.tgz",
+diff --git a/src/app/auth/oidc-flow.service.ts b/src/app/auth/oidc-flow.service.ts
+deleted file mode 100644
+index 090fc1b..0000000
+--- a/src/app/auth/oidc-flow.service.ts
++++ /dev/null
+@@ -1,81 +0,0 @@
+-import { inject, Injectable } from '@angular/core';
+-import { OAuthService } from 'angular-oauth2-oidc';
+-
+-import { OidcStorage } from './oidc-storage';
+-
+-export type OidcFlowStatus = 'idle' | 'authenticated' | 'callback-error';
+-
+-@Injectable({ providedIn: 'root' })
+-export class OidcFlowService {
+-  status: OidcFlowStatus = 'idle';
+-  private readonly oauth = inject(OAuthService);
+-  private readonly storage = inject(OidcStorage);
+-
+-  /**
+-   * Da chiamare all'avvio della SPA nelle sole modalità OIDC reali.
+-   */
+-  async initialize(): Promise<void> {
+-    const url = new URL(window.location.href);
+-    const isCallback = url.searchParams.has('code') || url.searchParams.has('error');
+-
+-    if (!isCallback) {
+-      this.storage.clearTransaction();
+-      return;
+-    }
+-
+-    try {
+-      await this.oauth.loadDiscoveryDocument();
+-      await this.oauth.tryLogin();
+-
+-      if (!this.oauth.hasValidAccessToken() || !this.oauth.hasValidIdToken()) {
+-        throw new Error('Callback OIDC senza token validi');
+-      }
+-
+-      this.status = 'authenticated';
+-    } catch {
+-      this.storage.clearMemory();
+-      this.status = 'callback-error';
+-    } finally {
+-      this.storage.clearTransaction();
+-      this.removeCallbackParameters();
+-    }
+-  }
+-
+-  /**
+-   * Avvia il login interattivo. Non chiamare in modalità mock.
+-   */
+-  async startLogin(): Promise<void> {
+-    // Elimina una transazione precedente prima di crearne una nuova.
+-    this.storage.clearTransaction();
+-    this.storage.clearMemory();
+-    this.status = 'idle';
+-
+-    try {
+-      await this.oauth.loadDiscoveryDocument();
+-      this.oauth.initLoginFlow();
+-    } catch {
+-      this.storage.clearTransaction();
+-      this.storage.clearMemory();
+-      throw new Error('Impossibile avviare il login OIDC');
+-    }
+-  }
+-
+-  private removeCallbackParameters(): void {
+-    const url = new URL(window.location.href);
+-
+-    for (const key of [
+-      'code',
+-      'state',
+-      'session_state',
+-      'scope',
+-      'error',
+-      'error_description',
+-      'error_uri',
+-      'iss',
+-    ]) {
+-      url.searchParams.delete(key);
+-    }
+-
+-    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+-  }
+-}
+diff --git a/src/app/auth/oidc-flow.service.spec.ts b/src/app/auth/oidc-flow.service.spec.ts
+deleted file mode 100644
+index 0edbafe..0000000
+--- a/src/app/auth/oidc-flow.service.spec.ts
++++ /dev/null
+@@ -1,144 +0,0 @@
+-import { beforeEach, describe, expect, it, vi } from 'vitest';
+-import { OAuthService } from 'angular-oauth2-oidc';
+-
+-import { OidcFlowService } from './oidc-flow.service';
+-import { OidcStorage } from './oidc-storage';
+-import { TestBed } from '@angular/core/testing';
+-
+-describe('OidcFlowService', () => {
+-  let storage: OidcStorage;
+-  let oauth: {
+-    loadDiscoveryDocument: ReturnType<typeof vi.fn>;
+-    tryLogin: ReturnType<typeof vi.fn>;
+-    hasValidAccessToken: ReturnType<typeof vi.fn>;
+-    hasValidIdToken: ReturnType<typeof vi.fn>;
+-    initLoginFlow: ReturnType<typeof vi.fn>;
+-  };
+-
+-  beforeEach(() => {
+-    window.history.replaceState(null, '', '/');
+-
+-    storage = new OidcStorage();
+-    storage.clearTransaction();
+-    storage.clearMemory();
+-
+-    oauth = {
+-      loadDiscoveryDocument: vi.fn().mockResolvedValue(undefined),
+-      tryLogin: vi.fn().mockResolvedValue(true),
+-      hasValidAccessToken: vi.fn().mockReturnValue(true),
+-      hasValidIdToken: vi.fn().mockReturnValue(true),
+-      initLoginFlow: vi.fn(),
+-    };
+-    TestBed.configureTestingModule({
+-      providers: [
+-        OidcFlowService,
+-        { provide: OAuthService, useValue: oauth },
+-        { provide: OidcStorage, useValue: storage },
+-      ],
+-    });
+-  });
+-
+-  function createFlow(): OidcFlowService {
+-    return TestBed.inject(OidcFlowService);
+-  }
+-
+-  it('pulisce una transazione abbandonata senza chiamare Keycloak', async () => {
+-    storage.setItem('nonce', 'nonce-di-test');
+-    storage.setItem('PKCE_verifier', 'verifier-di-test');
+-
+-    const flow = createFlow();
+-    await flow.initialize();
+-
+-    expect(storage.getItem('nonce')).toBeNull();
+-    expect(storage.getItem('PKCE_verifier')).toBeNull();
+-    expect(oauth.loadDiscoveryDocument).not.toHaveBeenCalled();
+-    expect(flow.status).toBe('idle');
+-  });
+-
+-  it('pulisce la transazione dopo un callback riuscito', async () => {
+-    window.history.replaceState(null, '', '/?code=codice-di-test&state=stato-di-test');
+-
+-    storage.setItem('nonce', 'nonce-di-test');
+-    storage.setItem('PKCE_verifier', 'verifier-di-test');
+-    storage.setItem('access_token', 'token-di-test');
+-
+-    const flow = createFlow();
+-    await flow.initialize();
+-
+-    expect(oauth.loadDiscoveryDocument).toHaveBeenCalledOnce();
+-    expect(oauth.tryLogin).toHaveBeenCalledOnce();
+-
+-    expect(storage.getItem('nonce')).toBeNull();
+-    expect(storage.getItem('PKCE_verifier')).toBeNull();
+-
+-    // Il token resta in memoria dopo un callback riuscito.
+-    expect(storage.getItem('access_token')).toBe('token-di-test');
+-
+-    expect(flow.status).toBe('authenticated');
+-    expect(window.location.search).toBe('');
+-  });
+-
+-  it('pulisce transazione e memoria se il callback fallisce', async () => {
+-    window.history.replaceState(null, '', '/?code=codice-di-test&state=stato-di-test');
+-
+-    storage.setItem('nonce', 'nonce-di-test');
+-    storage.setItem('PKCE_verifier', 'verifier-di-test');
+-    storage.setItem('access_token', 'token-di-test');
+-
+-    oauth.tryLogin.mockRejectedValue(new Error('errore-di-test'));
+-
+-    const flow = createFlow();
+-    await flow.initialize();
+-
+-    expect(storage.getItem('nonce')).toBeNull();
+-    expect(storage.getItem('PKCE_verifier')).toBeNull();
+-    expect(storage.getItem('access_token')).toBeNull();
+-    expect(flow.status).toBe('callback-error');
+-    expect(window.location.search).toBe('');
+-  });
+-
+-  it('non considera riuscito un callback senza token validi', async () => {
+-    window.history.replaceState(null, '', '/?code=codice-di-test');
+-
+-    storage.setItem('access_token', 'token-di-test');
+-    oauth.hasValidIdToken.mockReturnValue(false);
+-
+-    const flow = createFlow();
+-    await flow.initialize();
+-
+-    expect(storage.getItem('access_token')).toBeNull();
+-    expect(flow.status).toBe('callback-error');
+-  });
+-
+-  it('pulisce i dati anche se il discovery document fallisce', async () => {
+-    window.history.replaceState(null, '', '/?code=codice-di-test');
+-
+-    storage.setItem('nonce', 'nonce-di-test');
+-    storage.setItem('PKCE_verifier', 'verifier-di-test');
+-    storage.setItem('access_token', 'token-di-test');
+-
+-    oauth.loadDiscoveryDocument.mockRejectedValue(new Error('errore-di-test'));
+-
+-    const flow = createFlow();
+-    await flow.initialize();
+-
+-    expect(oauth.tryLogin).not.toHaveBeenCalled();
+-    expect(storage.getItem('nonce')).toBeNull();
+-    expect(storage.getItem('PKCE_verifier')).toBeNull();
+-    expect(storage.getItem('access_token')).toBeNull();
+-    expect(flow.status).toBe('callback-error');
+-  });
+-
+-  it('pulisce una transazione precedente prima di avviare il login', async () => {
+-    storage.setItem('nonce', 'vecchio-nonce');
+-    storage.setItem('PKCE_verifier', 'vecchio-verifier');
+-
+-    const flow = createFlow();
+-    await flow.startLogin();
+-
+-    expect(storage.getItem('nonce')).toBeNull();
+-    expect(storage.getItem('PKCE_verifier')).toBeNull();
+-    expect(oauth.loadDiscoveryDocument).toHaveBeenCalledOnce();
+-    expect(oauth.initLoginFlow).toHaveBeenCalledOnce();
+-  });
+-});
+diff --git a/src/app/auth/oidc-storage.ts b/src/app/auth/oidc-storage.ts
+deleted file mode 100644
+index 3a97670..0000000
+--- a/src/app/auth/oidc-storage.ts
++++ /dev/null
+@@ -1,49 +0,0 @@
+-import { Injectable } from '@angular/core';
+-import { OAuthStorage } from 'angular-oauth2-oidc';
+-
+-@Injectable()
+-export class OidcStorage implements OAuthStorage {
+-  private readonly memory = new Map<string, string>();
+-
+-  private readonly temporaryKeys = new Set(['nonce', 'PKCE_verifier']);
+-
+-  private sessionKey(key: string): string {
+-    return `axon.oidc.transaction.${key}`;
+-  }
+-
+-  getItem(key: string): string | null {
+-    if (this.temporaryKeys.has(key)) {
+-      return sessionStorage.getItem(this.sessionKey(key));
+-    }
+-
+-    return this.memory.get(key) ?? null;
+-  }
+-
+-  setItem(key: string, value: string): void {
+-    if (this.temporaryKeys.has(key)) {
+-      sessionStorage.setItem(this.sessionKey(key), value);
+-      return;
+-    }
+-
+-    this.memory.set(key, value);
+-  }
+-
+-  removeItem(key: string): void {
+-    if (this.temporaryKeys.has(key)) {
+-      sessionStorage.removeItem(this.sessionKey(key));
+-      return;
+-    }
+-
+-    this.memory.delete(key);
+-  }
+-
+-  clearTransaction(): void {
+-    for (const key of this.temporaryKeys) {
+-      sessionStorage.removeItem(this.sessionKey(key));
+-    }
+-  }
+-
+-  clearMemory(): void {
+-    this.memory.clear();
+-  }
+-}
+diff --git a/src/app/auth/oidc-storage.spec.ts b/src/app/auth/oidc-storage.spec.ts
+deleted file mode 100644
+index 98ac75f..0000000
+--- a/src/app/auth/oidc-storage.spec.ts
++++ /dev/null
+@@ -1,69 +0,0 @@
+-import { beforeEach, describe, expect, it } from 'vitest';
+-
+-import { OidcStorage } from './oidc-storage';
+-
+-describe('OidcStorage', () => {
+-  let storage: OidcStorage;
+-
+-  beforeEach(() => {
+-    sessionStorage.removeItem('axon.oidc.transaction.nonce');
+-    sessionStorage.removeItem('axon.oidc.transaction.PKCE_verifier');
+-    storage = new OidcStorage();
+-  });
+-
+-  it('mantiene i token solo nella memoria dell’istanza', () => {
+-    storage.setItem('access_token', 'access-di-test');
+-    storage.setItem('id_token', 'id-di-test');
+-    storage.setItem('refresh_token', 'refresh-di-test');
+-
+-    expect(storage.getItem('access_token')).toBe('access-di-test');
+-    expect(storage.getItem('id_token')).toBe('id-di-test');
+-    expect(storage.getItem('refresh_token')).toBe('refresh-di-test');
+-
+-    expect(sessionStorage.getItem('access_token')).toBeNull();
+-    expect(sessionStorage.getItem('id_token')).toBeNull();
+-    expect(sessionStorage.getItem('refresh_token')).toBeNull();
+-
+-    // Una nuova istanza non recupera i token.
+-    const nuovaIstanza = new OidcStorage();
+-    expect(nuovaIstanza.getItem('access_token')).toBeNull();
+-    expect(nuovaIstanza.getItem('id_token')).toBeNull();
+-    expect(nuovaIstanza.getItem('refresh_token')).toBeNull();
+-  });
+-
+-  it('mantiene temporaneamente nonce e verifier tra istanze', () => {
+-    storage.setItem('nonce', 'nonce-di-test');
+-    storage.setItem('PKCE_verifier', 'verifier-di-test');
+-
+-    const nuovaIstanza = new OidcStorage();
+-
+-    expect(nuovaIstanza.getItem('nonce')).toBe('nonce-di-test');
+-    expect(nuovaIstanza.getItem('PKCE_verifier')).toBe('verifier-di-test');
+-  });
+-
+-  it('pulisce solo le chiavi della transazione', () => {
+-    sessionStorage.setItem('altro-dato', 'da-conservare');
+-    storage.setItem('nonce', 'nonce-di-test');
+-    storage.setItem('PKCE_verifier', 'verifier-di-test');
+-    storage.setItem('access_token', 'access-di-test');
+-
+-    storage.clearTransaction();
+-
+-    expect(storage.getItem('nonce')).toBeNull();
+-    expect(storage.getItem('PKCE_verifier')).toBeNull();
+-    expect(sessionStorage.getItem('altro-dato')).toBe('da-conservare');
+-    expect(storage.getItem('access_token')).toBe('access-di-test');
+-
+-    sessionStorage.removeItem('altro-dato');
+-  });
+-
+-  it('pulisce la memoria senza cancellare la transazione', () => {
+-    storage.setItem('access_token', 'access-di-test');
+-    storage.setItem('nonce', 'nonce-di-test');
+-
+-    storage.clearMemory();
+-
+-    expect(storage.getItem('access_token')).toBeNull();
+-    expect(storage.getItem('nonce')).toBe('nonce-di-test');
+-  });
+-});
+diff --git a/src/app/auth/oidc.config.ts b/src/app/auth/oidc.config.ts
+deleted file mode 100644
+index d745c63..0000000
+--- a/src/app/auth/oidc.config.ts
++++ /dev/null
+@@ -1,22 +0,0 @@
+-import type { AuthConfig } from 'angular-oauth2-oidc';
+-
+-import { environment } from '../../environments/environment';
+-
+-export function createOidcConfig(): AuthConfig {
+-  const oidc = environment.oidc;
+-
+-  if (oidc === null) {
+-    throw new Error('La configurazione OIDC reale non è disponibile in modalità mock');
+-  }
+-
+-  return {
+-    issuer: oidc.issuer,
+-    clientId: oidc.clientId,
+-    redirectUri: window.location.origin + '/',
+-    scope: 'openid profile email',
+-    responseType: 'code',
+-    requireHttps: oidc.requireHttps,
+-    showDebugInformation: false,
+-    disablePKCE: false,
+-  };
+-}
