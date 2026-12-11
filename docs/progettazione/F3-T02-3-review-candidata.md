@@ -120,3 +120,14 @@ chiamanti del coordinatore o anche i consumer `getAccessToken()`/interceptor.
 Non ho cambiato il comportamento perché ciò contraddice i test di negazione in
 corso e richiede decisione sulla semantica. Un refresh successivo usa comunque
 il coordinatore esistente; nessun token viene restituito durante l'attesa.
+
+## Esito server-side del replay in realm effimero
+
+L'utente ha eseguito il replay del refresh token precedente in Keycloak locale
+sul realm temporaneo e riferisce `invalid_grant` con descrizione
+`Maximum allowed refresh token reuse exceeded`. È evidenza che quel Keycloak ha
+rifiutato il token riutilizzato nella configurazione di prova. Non è noto il
+codice HTTP esatto e non si conserva alcun token. La rotazione (token nuovo
+diverso nella prima risposta), prova discovery offline sulla candidata aggiornata,
+sospensione/ripresa e cleanup realm/patch vanno registrati separatamente; F3-T02.3
+non si chiude ancora.

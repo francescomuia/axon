@@ -113,3 +113,19 @@ prova di chiusura completa.
 La patch temporary e il JSON non modificano i file realm di riferimento. Il test
 reale resta da eseguire dall'utente perché Keycloak locale non è raggiungibile
 nella sandbox; il replay può invalidare la sessione del solo realm probe.
+
+## Esito utente: replay Keycloak
+
+L'utente riferisce che il probe nel realm effimero ha avuto l'esito atteso; il
+replay della POST refresh ha restituito il body:
+
+```json
+{"error":"invalid_grant","error_description":"Maximum allowed refresh token reuse exceeded"}
+```
+
+Questo conferma il rifiuto server-side del refresh token riutilizzato nel test
+locale. Non è stato riferito il codice HTTP né è stato condiviso alcun token.
+Il risultato non dimostra da solo che la risposta del primo refresh contenesse
+un token diverso: non registrare tale confronto come verificato senza conferma
+esplicita. Resta inoltre da confermare la pulizia della patch locale e del realm
+effimero.
