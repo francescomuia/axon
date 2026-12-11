@@ -87,3 +87,25 @@ procedura del proprio Keycloak locale.
   Una nuova versione della libreria richiede nuova analisi e test.
 - La soluzione non copre XSS o furto del verifier nello stesso origin. I
   backend devono comunque validare gli access token autonomamente.
+
+## Diagnostica automatica: stato della libreria e storage in errore
+
+`npm test` comprende `test/library-state.test.mjs`, che usa la libreria reale
+22.0.3, Angular e jsdom, senza rete né Keycloak. Il test precarica direttamente
+nello storage un access token e un ID token **fittizi** per portare `checkAuth`
+e `isAuthenticated$` nello stato autenticato: non effettua un callback, non
+verifica firme e non usa token firmati. Le verifiche di scadenza dell'ID token
+sono disattivate esclusivamente per questa diagnostica.
+
+Con una scrittura dello storage che fallisce durante `logoffLocal`, il test
+osserva un errore asincrono, lo stato della libreria ancora autenticato e la
+restituzione del token fittizio; dopo il ripristino delle scritture, un secondo
+`logoffLocal` riesce a invalidare lo stato e il token. Questo è un test di
+caratterizzazione del rischio, **non** un test di sicurezza superato. Non
+riproduce il preciso fallimento di `clearTransaction()` dopo un callback nel
+frontend e non esercita il servizio di `axon-web`.
+
+Resta da costruire il test di callback con provider e chiavi fittizi, e da
+verificare una correzione fail-closed nel frontend con `isAuthenticated$`,
+accesso ai token e refresh. Non usare questa diagnostica come autorizzazione al
+deploy.
