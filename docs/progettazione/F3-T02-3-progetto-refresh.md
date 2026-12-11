@@ -70,6 +70,15 @@ in `axon-web` prima che le verifiche siano completate.** La parte storage di T02
   callback, header o payload. Nessuna promessa sulla cancellazione persistente
   se il browser rifiuta `removeItem`.
 
+### Valori temporali iniziali: decisione accettata per l’esperimento
+
+L’utente approva come valori iniziali sperimentali: margine di rinnovo del 20%
+della durata con massimo 30 secondi; durata minima 30 secondi (per durate più
+brevi niente refresh automatico e nuovo login); tolleranza fra avanzamenti degli
+orologi di 5 secondi. Per 120 secondi la soglia è a 96 secondi dall'istante di
+riferimento precedente alla richiesta token. Non sono valori validati per
+produzione; devono essere verificati con Keycloak e browser reali.
+
 ### Durata del token: decisione accettata
 
 L’utente ha accettato di richiedere una durata `expires_in` valida e
@@ -88,8 +97,8 @@ Se il tempo non può essere valutato in modo affidabile, ad esempio per
 regressione o divergenza degli orologi dopo sospensione, l’utente accetta di
 negare il token, revocare la sessione della SPA e richiedere un nuovo login.
 Questo può interrompere una sessione legittima. La policy non è ancora collegata
-all'app: tolleranza, margine di rinnovo, condizioni di rilevamento e casi di
-durata breve restano da definire e verificare sui browser. La richiesta di
+all'app: i valori temporali iniziali sono stati scelti per l’esperimento, mentre
+condizioni di rilevamento e comportamento vanno verificati sui browser. La richiesta di
 login non garantisce logout o revoca di token sul server.
 
 ### Guasto di rete o timeout: decisione accettata
