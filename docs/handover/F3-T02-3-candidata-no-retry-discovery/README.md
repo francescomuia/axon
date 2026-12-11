@@ -80,26 +80,35 @@ sono riconosciuti, fermarsi e non usare il realm `axon`.
 Dopo l'import, patch temporanea `prova-rotazione-locale.patch` su `axon-web`
 (già basata sul commit `9677bad`): sposta solo la configurazione integrated sul
 realm effimero e abilita il coordinatore solo in integrated. Verificati
-`git apply --check` e coerenza issuer/client; non committare questa patch.
-Avviare `npm run start:integrated`, fare login con l'utente del realm probe e
-attendere il primo refresh automatico. In Network, controllare localmente che
-la risposta di refresh sia 200 e confrontare localmente (senza copiare/esporre)
-il refresh token della risposta iniziale con quello della risposta rinnovata:
-atteso token nuovo/differente.
+`git apply --check` e build integrated; non committare questa patch.
+Avviare `npm run start:integrated` e fare login con l'utente del realm probe.
 
-Poi, prima di un successivo rinnovo, selezionare in Firefox Network la POST
+Per coprire entrambe le cose in un'unica sessione temporanea:
+
+1. Prima del rinnovo, mettere il browser Offline. Alla soglia (~96s dall'inizio
+del flow con token da 120s), atteso un solo GET discovery fallito, nessuna POST
+al token endpoint e nessun nuovo tentativo al ritorno Online. La sessione SPA
+si chiude in fail-closed.
+2. Tornare Online, fare login di nuovo nel realm probe e attendere un refresh
+automatico. In Network, verificare localmente status 200 e confrontare senza
+copiare/esporre il refresh token ricevuto al login con quello della risposta di
+refresh: atteso token nuovo/differente.
+3. Prima di un successivo rinnovo, selezionare in Firefox Network la POST
 refresh appena riuscita e usare **Edit and Resend** sulla stessa richiesta,
-quindi inviarla una sola volta. È il vecchio token già consumato. Atteso `400`
-con `invalid_grant` (Max Reuse 0); la sessione Keycloak di test può essere
-invalidata intenzionalmente. Non esportare HAR, non copiare request/response,
-non usare terminale o clipboard per token. Se il browser non offre Edit and
-Resend, interrompere senza improvvisare un secondo metodo.
+quindi inviarla una volta. È il vecchio token già consumato. Atteso `400` con
+`invalid_grant` (Max Reuse 0); la sessione Keycloak di test può essere invalidata
+intenzionalmente.
+
+Non esportare HAR, non copiare request/response, non usare terminale o clipboard
+per token. Se il browser non offre Edit and Resend, interrompere senza
+improvvisare un secondo metodo.
 
 Pulizia: fermare il server, rimuovere la patch temporanea con `git apply
 --reverse` e cancellare **solo** il realm `axon-refresh-probe` dalla Admin
 Console. Verificare che il realm `axon` originale sia rimasto inalterato. La
-prova aggiornata di discovery offline (un solo GET) va eseguita separatamente
-con `solo-prova-locale.patch`; non confondere il suo esito con la prova server.
+patch alternativa `solo-prova-locale.patch` abilita refresh nel realm `axon` e
+serve solo per un probe isolato discovery; preferire il realm disposable per la
+prova di chiusura completa.
 
 La patch temporary e il JSON non modificano i file realm di riferimento. Il test
 reale resta da eseguire dall'utente perché Keycloak locale non è raggiungibile
