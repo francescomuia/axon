@@ -49,3 +49,24 @@ npm run lint
 npm run build
 npx ng build --configuration integrated
 ```
+
+## Correzione patch distribuita inizialmente
+
+La prima copia di `candidato.patch` ometteva le eliminazioni dei vecchi file
+perché le cancellazioni erano staged separatamente nel git diff locale. Il
+risultato poteva lasciare versioni nuove e vecchie affiancate (duplicando test)
+e far fallire lint sugli import OIDC nei vecchi file. La patch `candidato.patch`
+ora è stata rigenerata includendo sia aggiunte/modifiche sia eliminazioni; il
+controllo `git apply --check` sulla base `9677bad` passa.
+
+Per chi ha già applicato la versione incompleta e vede vecchi file duplicati,
+`correzione-applicazione-parziale.patch` contiene **solo le eliminazioni mancanti**.
+Dalla root di `axon-web`, controllare e applicare:
+
+```bash
+git apply --check ../docs/handover/F3-T02-3-consolidamento-oidc/correzione-applicazione-parziale.patch
+git apply ../docs/handover/F3-T02-3-consolidamento-oidc/correzione-applicazione-parziale.patch
+```
+
+Poi rieseguire tutti i comandi di verifica sopra. Non pushare se il boundary test
+o il lint fallisce; la patch completa corretta deve rimuovere ogni file vecchio.
