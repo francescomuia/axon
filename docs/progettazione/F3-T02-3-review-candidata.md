@@ -51,3 +51,14 @@ alla copia operativa per poi committare una suite rossa.
 
 Fino alla risoluzione del bloccante e ai gate concordati, non abilitare il
 refresh e non considerare F3-T02.3 completato.
+
+## Configurazione Keycloak locale riferita dall'utente
+
+Nella console del realm locale, l'utente vede **Revoke Refresh Token:
+Disabled**. Non vede il campo **Refresh Token Max Reuse** nella schermata
+corrente, quindi il suo valore effettivo non è noto; non dedurlo dal campo
+assente. La configurazione osservata non dimostra rifiuto del riuso e non è
+stata modificata. I due rinnovi riusciti non costituiscono prova di rotazione
+o di invalidazione dei token precedenti. La verifica del comportamento reale
+rimane aperta; qualsiasi modifica alle impostazioni del realm richiede una
+scelta esplicita e una prova controllata locale.
