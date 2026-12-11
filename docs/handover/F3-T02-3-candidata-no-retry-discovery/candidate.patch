@@ -1,0 +1,126 @@
+diff --git a/src/app/auth/new-oidc-flow.integration.spec.ts b/src/app/auth/new-oidc-flow.integration.spec.ts
+index 2b1c509..6718426 100644
+--- a/src/app/auth/new-oidc-flow.integration.spec.ts
++++ b/src/app/auth/new-oidc-flow.integration.spec.ts
+@@ -116,18 +116,28 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+     const refreshResponse = new Subject<HttpResponse<unknown>>();
+     const refreshResponses = [refreshResponse];
+     let refreshNumber = 0;
++    let failDiscovery = false;
+     const backend = {
+       handle(req: HttpRequest<unknown>) {
+         requests.push(`${req.method} ${req.url}`);
+         let body: unknown;
+-        if (req.method === 'GET' && req.url === `${issuer}/.well-known/openid-configuration`)
++        if (req.method === 'GET' && req.url === `${issuer}/.well-known/openid-configuration`) {
++          if (failDiscovery)
++            return throwError(
++              () =>
++                new HttpErrorResponse({
++                  status: 0,
++                  statusText: 'offline',
++                  error: new ProgressEvent('error'),
++                }),
++            );
+           body = {
+             issuer,
+             authorization_endpoint: `${issuer}/authorize`,
+             token_endpoint: `${issuer}/token`,
+             jwks_uri: `${issuer}/jwks`,
+           };
+-        else if (req.method === 'POST' && req.url === `${issuer}/token`) {
++        } else if (req.method === 'POST' && req.url === `${issuer}/token`) {
+           const form = new URLSearchParams(req.body as string);
+           if (form.get('grant_type') === 'refresh_token') {
+             expect(form.get('refresh_token')).toBe(
+@@ -219,8 +229,28 @@ describe('NewOidcFlowService con libreria reale (caratterizzazione)', () => {
+       refreshResponse,
+       refreshResponses,
+       setElapsed,
++      failDiscoveryNow: () => {
++        failDiscovery = true;
++      },
+     };
+   }
++  it('libreria reale: discovery offline durante refresh non ritenta il GET', async () => {
++    const { flow, oidc, requests, failDiscoveryNow } = await setup(false, true);
++    const retryGate = TestBed.inject(RefreshRetryGate);
++    await flow.initialize();
++    failDiscoveryNow();
++    await firstValueFrom(
++      oidc.forceRefreshSession(undefined, 'test').pipe(catchError((error) => of(error))),
++    );
++    await new Promise((resolve) => setTimeout(resolve, 40));
++    const discoveryCalls = requests.filter(
++      (item) => item === `GET ${issuer}/.well-known/openid-configuration`,
++    ).length;
++    expect(discoveryCalls).toBe(2); // bootstrap + un solo GET nel tentativo refresh
++    expect(retryGate.rejectedDiscoveryRetries).toBe(2); // la libreria tenta due retry, entrambi bloccati prima del backend
++    expect(requests.filter((item) => item === 'refresh-observed')).toHaveLength(0);
++    expect(requests.filter((item) => item === `POST ${issuer}/token`)).toHaveLength(1); // solo code exchange
++  });
+   it('libreria reale: errore rete refresh non invia il retry interno al backend', async () => {
+     const { flow, oidc, requests } = await setup(false, true, false, false, false, true);
+     const retryGate = TestBed.inject(RefreshRetryGate);
+diff --git a/src/app/auth/no-refresh-retry.interceptor.ts b/src/app/auth/no-refresh-retry.interceptor.ts
+index 8a49557..7ed7138 100644
+--- a/src/app/auth/no-refresh-retry.interceptor.ts
++++ b/src/app/auth/no-refresh-retry.interceptor.ts
+@@ -7,9 +7,13 @@ import { catchError, throwError } from 'rxjs';
+ export class RefreshRetryGate {
+   private blocked = false;
+   private rejected = 0;
++  private discoveryBlocked = false;
++  private rejectedDiscovery = 0;
+   reset(): void {
+     this.blocked = false;
+     this.rejected = 0;
++    this.discoveryBlocked = false;
++    this.rejectedDiscovery = 0;
+   }
+   block(): void {
+     this.blocked = true;
+@@ -17,6 +21,18 @@ export class RefreshRetryGate {
+   rejectRetry(): void {
+     this.rejected++;
+   }
++  blockDiscovery(): void {
++    this.discoveryBlocked = true;
++  }
++  rejectDiscoveryRetry(): void {
++    this.rejectedDiscovery++;
++  }
++  get rejectedDiscoveryRetries(): number {
++    return this.rejectedDiscovery;
++  }
++  get isDiscoveryBlocked(): boolean {
++    return this.discoveryBlocked;
++  }
+   get rejectedRetries(): number {
+     return this.rejected;
+   }
+@@ -29,12 +45,24 @@ export const noRefreshRetryInterceptor: HttpInterceptorFn = (request, next) => {
+   const gate = inject(RefreshRetryGate);
+   const isRefresh =
+     request.method === 'POST' && /grant_type=refresh_token(?:&|$)/.test(String(request.body ?? ''));
++  const isDiscovery =
++    request.method === 'GET' &&
++    /\/\.well-known\/openid-configuration(?:[?#]|$)/.test(request.urlWithParams);
++  if (isDiscovery && gate.isDiscoveryBlocked) {
++    gate.rejectDiscoveryRetry();
++    return throwError(() => new Error('OIDC discovery retry blocked'));
++  }
+   if (isRefresh && gate.isBlocked) {
+     gate.rejectRetry();
+     return throwError(() => new Error('Refresh retry blocked'));
+   }
+   return next(request).pipe(
+     catchError((error: unknown) => {
++      if (isDiscovery) {
++        // Discovery is re-requested inside every refresh attempt and the OIDC
++        // library retries this GET twice by default. Do not replay after failure.
++        gate.blockDiscovery();
++      }
+       if (isRefresh) {
+         // Network errors are retried internally by the OIDC library. Latch before
+         // its retry timer fires so the repeated request is rejected locally.
